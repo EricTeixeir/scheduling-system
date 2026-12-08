@@ -12,6 +12,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const READY_TIMEOUT_MS = 120_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SLOT_SEARCH_DAYS = 30;
+const MAX_ATTEMPTS = 5;
+const RETRY_STEP_MS = 1_000;
 
 export interface Reply {
   readonly status: number;
@@ -40,25 +42,42 @@ export function describeReply(reply: Reply): string {
   return `${String(reply.status)} ${reply.text.slice(0, 200)}`;
 }
 
+function retryDelayMs(response: Response, attempt: number): number {
+  const retryAfterSeconds = Number(response.headers.get('Retry-After'));
+  return Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+    ? retryAfterSeconds * 1_000
+    : RETRY_STEP_MS * attempt;
+}
+
 // A plain cookie jar is enough: only browsers enforce the Secure flag over http://localhost.
 export function createClient(): Client {
   const cookies = new Map<string, string>();
   return {
     async request(method, path, { body, headers } = {}) {
-      const response = await fetch(new URL(path, BASE_URL), {
-        method,
-        headers: {
-          'X-Requested-With': 'fetch',
-          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
-          ...headers,
-        },
-        ...(body === undefined ? {} : { body }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      for (const line of response.headers.getSetCookie()) {
-        const [, name, value] = /^([^=;]+)=([^;]*)/.exec(line) ?? [];
-        if (name !== undefined && value !== undefined) cookies.set(name.trim(), value);
+      const send = async (): Promise<Response> => {
+        const response = await fetch(new URL(path, BASE_URL), {
+          method,
+          headers: {
+            'X-Requested-With': 'fetch',
+            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            Cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
+            ...headers,
+          },
+          ...(body === undefined ? {} : { body }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        for (const line of response.headers.getSetCookie()) {
+          const [, name, value] = /^([^=;]+)=([^;]*)/.exec(line) ?? [];
+          if (name !== undefined && value !== undefined) cookies.set(name.trim(), value);
+        }
+        return response;
+      };
+      let response = await send();
+      // 429 means the request was refused before processing, so repeating a POST cannot duplicate it.
+      for (let attempt = 1; response.status === 429 && attempt < MAX_ATTEMPTS; attempt++) {
+        await response.text();
+        await sleep(retryDelayMs(response, attempt));
+        response = await send();
       }
       const text = await response.text();
       return { status: response.status, text, body: parseJson(text) };
