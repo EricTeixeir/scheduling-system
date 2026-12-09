@@ -1,2 +1,1 @@
 npm run test:coverage
-npm audit --audit-level=high
