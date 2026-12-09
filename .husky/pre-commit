@@ -1,3 +1,4 @@
 sh scripts/check-forbidden.sh staged
+sh scripts/check-secrets.sh staged
 npx --no -- lint-staged
 npm run typecheck
