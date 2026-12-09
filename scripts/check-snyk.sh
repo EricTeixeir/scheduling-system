@@ -30,7 +30,7 @@ case "$mode" in
     report_arg="${2:?usage: check-snyk.sh deps <report-dir>}"
     require_token
     report_dir="$(absolute_dir "$report_arg")"
-    run_snyk -v "$report_dir:/out" "$image" snyk test --all-projects --dev \
+    run_snyk -v "$report_dir:/out" "$image" snyk test --all-projects --dev --policy-path=/app/.snyk \
       --severity-threshold=medium --json-file-output=/out/snyk-deps.json
     ;;
   code)
@@ -42,7 +42,7 @@ case "$mode" in
     ;;
   monitor)
     require_token
-    run_snyk "$image" snyk monitor --all-projects --dev
+    run_snyk "$image" snyk monitor --all-projects --dev --policy-path=/app/.snyk
     ;;
   *)
     echo "usage: check-snyk.sh deps <report-dir> | code <report-dir> | monitor" >&2
