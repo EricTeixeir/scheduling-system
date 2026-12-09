@@ -111,7 +111,8 @@ apps/
 packages/
   shared/              schemas Zod e tipos: contrato único entre front e API
 tests/rules/           testes das regras gerais via HTTP contra a stack rodando
-scripts/               check-rules.ts (verificação rápida) e check-forbidden.sh (hook)
+scripts/               check-rules.ts (verificação rápida), check-forbidden.sh e check-secrets.sh (hooks/CI)
+.github/workflows/     ci.yml: checks, testes de regras e varredura de segredos
 docker-compose.yml     db, migrate, api, web
 ```
 
@@ -188,13 +189,19 @@ npm run dev:api   # migrations + seed + API em watch (use o DATABASE_URL de loca
 npm run dev:web   # Vite em http://localhost:5173
 ```
 
-Hooks do Git (Husky): `pre-commit` roda lint-staged e typecheck; `commit-msg` valida Conventional Commits; `pre-push` roda `test:coverage` e `npm audit --audit-level=high`.
+Hooks do Git (Husky): `pre-commit` roda `check-forbidden`, Gitleaks (segredos no que está staged), lint-staged e typecheck; `commit-msg` valida Conventional Commits; `pre-push` roda `test:coverage` e `npm audit --audit-level=high`.
+
+### CI e varredura de segredos
+
+O GitHub Actions (`.github/workflows/ci.yml`) roda em todo push e PR para a `main`: formatação, lint, typecheck e testes com cobertura; os testes de regras contra a stack no Docker; e o Gitleaks no histórico inteiro, com o relatório JSON salvo como artefato. Os hooks locais podem ser pulados (`--no-verify`); o CI não.
+
+**O Gitleaks roda só via Docker, de propósito.** O projeto inteiro já depende do Docker, então `scripts/check-secrets.sh` usa a imagem oficial fixada por versão e digest, sem instalar nada na máquina. Com o Docker desligado, o `pre-commit` **bloqueia** o commit em vez de pular a checagem: num repositório público, um segredo que chega ao push já vazou, e a única correção é revogar a credencial.
 
 ## Limitações conhecidas e próximos passos
 
 - **Sessão no celular pela rede local**: os cookies são `Secure`. Em `localhost` o navegador os aceita mesmo em HTTP, mas acessando pelo IP da máquina (`http://192.168.x.x:8080`) a sessão não se mantém. Para testar o layout mobile, use o modo responsivo do navegador em `localhost`. (Em desenvolvimento, `npm run dev:https -w @scheduling/web` serve o Vite com certificado autoassinado.)
-- **Sem CI**: typecheck, lint, testes e `npm audit` rodam nos hooks locais, que podem ser contornados. Próximo passo: repetir os mesmos checks no GitHub Actions e ativar Dependabot.
-- **Sem revisão SAST/DAST formal**: a segurança se apoia nas práticas acima, em `eslint-plugin-security` e em `npm audit`; não foi rodada uma ferramenta de análise estática ou dinâmica dedicada.
+- **Dependências fora do CI**: o `npm audit` só roda no `pre-push`, que pode ser contornado. A análise de dependências entra no CI com o Snyk.
+- **SAST/DAST em andamento**: a varredura de segredos (Gitleaks) já roda no hook e no CI; Snyk, SonarQube, OWASP ZAP e DefectDojo entram nas próximas etapas.
 - **Testes de integração do repositório**: os `*.repository.ts` não têm teste próprio contra Postgres; são cobertos indiretamente pelos testes de regras via HTTP.
 - **Expediente fixo no seed**: não há tela para o admin alterar o horário de funcionamento (só bloqueios).
 - **Sem notificações** (e-mail/lembrete) nem recuperação de senha.
