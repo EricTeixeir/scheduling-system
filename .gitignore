@@ -8,6 +8,7 @@ build/
 
 # Test output
 coverage/
+reports/
 
 # Environment (secrets never versioned; .env.example documents the variables)
 .env
