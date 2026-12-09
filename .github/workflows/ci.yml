@@ -73,3 +73,63 @@ jobs:
         with:
           name: gitleaks-report
           path: reports/gitleaks-report.json
+
+  deps:
+    name: Dependências (Snyk Open Source)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Comparing with the pull request base needs the base branch history.
+          fetch-depth: 0
+      - name: Mudou dependência ou o scanner?
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --quiet "origin/$BASE_REF...HEAD" -- package-lock.json scripts/check-snyk.sh .github/workflows/ci.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Snyk Open Source
+        if: steps.changes.outputs.changed == 'true'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: sh scripts/check-snyk.sh deps reports
+      - name: Snyk monitor
+        if: github.event_name == 'push'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: sh scripts/check-snyk.sh monitor
+      - name: Relatório do Snyk Open Source
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snyk-deps-report
+          path: reports/snyk-deps.json
+          if-no-files-found: warn
+
+  code:
+    name: Código (Snyk Code)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Snyk Code
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: sh scripts/check-snyk.sh code reports
+      - name: Relatório do Snyk Code
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snyk-code-report
+          path: reports/snyk-code.json
+          if-no-files-found: warn
