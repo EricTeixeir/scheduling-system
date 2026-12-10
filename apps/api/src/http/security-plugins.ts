@@ -27,8 +27,12 @@ export async function registerSecurityPlugins(app: FastifyInstance, config: Conf
     maxAge: 600,
   });
 
+  const allowlist = new Set(config.rateLimitAllowlist);
   await app.register(rateLimit, {
     max: config.rateLimitMax,
+    // A function, not an array: an array is matched against the limiter key, and the per-email
+    // login and per-user booking limits use keys that are not plain IPs.
+    allowList: (request) => allowlist.has(request.ip),
     timeWindow: '1 minute',
     errorResponseBuilder: () => new RateLimitedError(),
   });

@@ -194,6 +194,20 @@ describe('POST /api/auth/login', () => {
     expect((await login(server, 'other@example.com', 'test-wrong-password')).statusCode).toBe(401);
   });
 
+  it('lets an allowlisted IP past the per-email limit while other IPs stay limited', async () => {
+    const { app: server } = await start({ env: { RATE_LIMIT_ALLOWLIST: '172.31.250.10' } });
+    const attemptFrom = (remoteAddress: string) =>
+      post(server, '/api/auth/login', {
+        remoteAddress,
+        payload: { email: MARIA.email, password: 'test-wrong-password' },
+      });
+    for (let attempt = 1; attempt <= LOGIN_ATTEMPTS_PER_EMAIL_PER_MINUTE + 1; attempt += 1) {
+      expect((await attemptFrom('172.31.250.10')).statusCode).toBe(401);
+      await attemptFrom('172.31.250.11');
+    }
+    expect(expectProblem(await attemptFrom('172.31.250.11'), 429).code).toBe('RATE_LIMITED');
+  });
+
   it('answers 422 for an invalid body', async () => {
     const { app: server } = await start();
     const response = await post(server, '/api/auth/login', { payload: { email: 'x' } });

@@ -30,6 +30,7 @@ export interface Config {
   readonly trustedProxies: readonly string[];
   readonly bodyLimitBytes: number;
   readonly rateLimitMax: number;
+  readonly rateLimitAllowlist: readonly string[];
 }
 
 function integer(fallback: number, min: number, max: number) {
@@ -121,6 +122,9 @@ const envSchema = z.object({
   ),
   BODY_LIMIT_BYTES: integer(16_384, 1_024, 1_048_576),
   RATE_LIMIT_MAX: integer(100, 1, 100_000),
+  RATE_LIMIT_ALLOWLIST: commaList('').refine((ips) => ips.every((ip) => isIP(ip) !== 0), {
+    error: 'must be comma-separated IP addresses (no CIDR)',
+  }),
 });
 
 type ParsedEnv = z.output<typeof envSchema>;
@@ -189,5 +193,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     trustedProxies: Object.freeze(parsed.TRUST_PROXY.filter((entry) => entry !== 'none')),
     bodyLimitBytes: parsed.BODY_LIMIT_BYTES,
     rateLimitMax: parsed.RATE_LIMIT_MAX,
+    rateLimitAllowlist: Object.freeze(parsed.RATE_LIMIT_ALLOWLIST),
   });
 }
