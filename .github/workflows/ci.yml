@@ -13,9 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  HUSKY: 0
-
 jobs:
   checks:
     name: Lint, typecheck e testes unitários
@@ -29,7 +26,8 @@ jobs:
         with:
           node-version: 22.23.3
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm run db:generate --workspace @scheduling/api
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
@@ -49,7 +47,8 @@ jobs:
         with:
           node-version: 22.23.3
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm run db:generate --workspace @scheduling/api
       - run: npm run test:coverage
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
@@ -67,7 +66,7 @@ jobs:
         with:
           node-version: 22.23.3
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run test:rules
       - name: Logs da stack (só quando falha)
         if: failure()
