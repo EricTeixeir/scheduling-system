@@ -1,3 +1,5 @@
+# Git Bash can start in a lowercase c:\ path; Node then loads vitest twice and every test fails.
+cd "$(git rev-parse --show-toplevel)"
 sh scripts/check-forbidden.sh staged
 sh scripts/check-secrets.sh staged
 npx --no -- lint-staged
