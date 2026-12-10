@@ -12,6 +12,7 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
+      reporter: ['text', 'html', 'clover', 'json', 'lcov'],
       include: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'],
       // Test helpers and generated Prisma Client are not our production code. server.ts is the
       // process bootstrap (listen, signals, exit) and is exercised by running the API, not by tests.
