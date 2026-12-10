@@ -11,12 +11,18 @@ export interface Alert {
 export interface AcceptedAlert {
   readonly pluginId: string;
   readonly reason: string;
+  readonly expires: string;
+}
+
+export interface BlockingAlert {
+  readonly alert: Alert;
+  readonly expiredAcceptance?: AcceptedAlert;
 }
 
 export interface GateResult {
   readonly riskCounts: readonly { readonly risk: string; readonly count: number }[];
   readonly accepted: readonly { alert: Alert; acceptance: AcceptedAlert }[];
-  readonly blocking: readonly Alert[];
+  readonly blocking: readonly BlockingAlert[];
 }
 
 export class ReportError extends Error {
@@ -64,24 +70,39 @@ export function parseAlerts(report: unknown, target: string): Alert[] {
   return sites.flatMap((site) => asArray(site.alerts, 'site alerts').map(toAlert));
 }
 
+function isCalendarDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  // Date turns 2027-02-30 into March 2 without an error; the round trip catches it.
+  const time = Date.parse(`${text}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === text;
+}
+
 export function parseAccepted(raw: unknown): AcceptedAlert[] {
   return asArray(raw, 'accepted alerts').map((entry) => {
     if (!isRecord(entry)) fail('each accepted alert must be an object');
     return {
       pluginId: asText(entry.pluginId, 'accepted pluginId'),
       reason: asText(entry.reason, `reason for accepted alert ${String(entry.pluginId)}`),
+      expires: isCalendarDate(String(entry.expires))
+        ? String(entry.expires)
+        : fail(`expires for accepted alert ${String(entry.pluginId)} must be a YYYY-MM-DD date`),
     };
   });
 }
 
-export function evaluate(alerts: readonly Alert[], accepted: readonly AcceptedAlert[]): GateResult {
+export function evaluate(
+  alerts: readonly Alert[],
+  accepted: readonly AcceptedAlert[],
+  today: string,
+): GateResult {
   const acceptanceById = new Map(accepted.map((entry) => [entry.pluginId, entry]));
   const acceptedAlerts: { alert: Alert; acceptance: AcceptedAlert }[] = [];
-  const blocking: Alert[] = [];
+  const blocking: BlockingAlert[] = [];
   for (const alert of alerts.filter((candidate) => candidate.risk >= BLOCKING_RISK)) {
     const acceptance = acceptanceById.get(alert.pluginId);
-    if (acceptance) acceptedAlerts.push({ alert, acceptance });
-    else blocking.push(alert);
+    if (!acceptance) blocking.push({ alert });
+    else if (today < acceptance.expires) acceptedAlerts.push({ alert, acceptance });
+    else blocking.push({ alert, expiredAcceptance: acceptance });
   }
   return {
     riskCounts: RISK_NAMES.map((name, risk) => ({

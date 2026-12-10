@@ -22,9 +22,16 @@ function print(result: GateResult): void {
   console.log('ZAP alerts by risk:');
   for (const { risk, count } of result.riskCounts) console.log(`  ${risk}: ${String(count)}`);
   for (const { alert, acceptance } of result.accepted) {
-    console.log(`Accepted: ${describe(alert)}: ${acceptance.reason}`);
+    console.log(
+      `Accepted (expires ${acceptance.expires}): ${describe(alert)}: ${acceptance.reason}`,
+    );
   }
-  for (const alert of result.blocking) console.error(`Blocking: ${describe(alert)}`);
+  for (const { alert, expiredAcceptance } of result.blocking) {
+    const expired = expiredAcceptance
+      ? ` (acceptance expired on ${expiredAcceptance.expires})`
+      : '';
+    console.error(`Blocking: ${describe(alert)}${expired}`);
+  }
 }
 
 function main([reportPath, acceptedPath, target]: string[]): boolean {
@@ -36,6 +43,7 @@ function main([reportPath, acceptedPath, target]: string[]): boolean {
   const result = evaluate(
     parseAlerts(readJson(reportPath), target),
     parseAccepted(readJson(acceptedPath)),
+    new Date().toISOString().slice(0, 10),
   );
   print(result);
   return result.blocking.length === 0;
