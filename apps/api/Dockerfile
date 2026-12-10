@@ -17,7 +17,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
 WORKDIR /app/apps/api
-RUN npx prisma generate && npm run build
+RUN npm run db:generate && npm run build
 USER node
 
 FROM base AS prod-deps
