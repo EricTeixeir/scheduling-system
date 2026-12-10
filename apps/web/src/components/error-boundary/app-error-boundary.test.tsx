@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,8 +116,10 @@ describe('RouterErrorFallback', () => {
     render(<RouterProvider router={router} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Algo deu errado');
-    const [message, context] = errorSpy.mock.calls[0] ?? [];
-    expect(message).toBe('Router error');
-    expect(context?.error).toEqual(new Error('loader failed'));
+    await waitFor(() => {
+      expect(errorSpy).toHaveBeenCalledWith('Router error', {
+        error: new Error('loader failed'),
+      });
+    });
   });
 });
