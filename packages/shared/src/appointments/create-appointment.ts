@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
+import { textWithoutNul } from '../common/text-without-nul';
+
 import { isoDateTimeSchema } from '../common/iso-date-time';
 
 export const NOTES_MAX_LENGTH = 500;
 export const MAX_APPOINTMENT_MINUTES = 180;
 
-export const appointmentNotesSchema = z
-  .string({ error: 'As observações devem ser um texto.' })
+export const appointmentNotesSchema = textWithoutNul('As observações devem ser um texto.')
   .trim()
   .max(NOTES_MAX_LENGTH, {
     error: `As observações devem ter no máximo ${String(NOTES_MAX_LENGTH)} caracteres.`,

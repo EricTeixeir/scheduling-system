@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { textWithoutNul } from '../common/text-without-nul';
+
 import { localDateSchema } from '../common/local-date';
 import { timeOfDaySchema } from '../common/time-of-day';
 
@@ -25,8 +27,7 @@ const blockFieldsSchema = z
     startsOn: localDateSchema,
     // Absent means the block repeats with no end date.
     endsOn: localDateSchema.optional(),
-    reason: z
-      .string({ error: 'O motivo deve ser um texto.' })
+    reason: textWithoutNul('O motivo deve ser um texto.')
       .trim()
       .max(BLOCK_REASON_MAX_LENGTH, {
         error: `O motivo deve ter no máximo ${String(BLOCK_REASON_MAX_LENGTH)} caracteres.`,
