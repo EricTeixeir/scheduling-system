@@ -79,7 +79,10 @@ export const adminAppointmentsRoutes: FastifyPluginAsync<AdminAppointmentsRoutes
     { preHandler: guards.forAccess(adminAppointmentHistory.access) },
     async (request, reply) => {
       const { id } = parseInput(adminAppointmentHistory.params, request.params);
-      return reply.code(adminAppointmentHistory.status).send(await service.history(id));
+      const history = await service.history(id);
+      return reply
+        .code(adminAppointmentHistory.status)
+        .send(adminAppointmentHistory.response.parse(history));
     },
   );
 

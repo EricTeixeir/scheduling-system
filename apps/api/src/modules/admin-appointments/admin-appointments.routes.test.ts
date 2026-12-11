@@ -8,9 +8,11 @@ import {
   clientSearchResponseSchema,
   paginatedSchema,
 } from '@scheduling/shared';
-import type { FastifyInstance } from 'fastify';
+import rateLimit from '@fastify/rate-limit';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { registerAuthGuards } from '../../http/auth-guards';
 import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENT_REPLAY_HEADER } from '../../http/idempotency-key';
 import { CREATE_REQUESTS_PER_USER_PER_MINUTE } from '../appointments/appointments.routes';
 import {
@@ -21,6 +23,8 @@ import {
   send,
   startTestServer,
 } from '../../test/http-client';
+import { adminAppointmentsRoutes } from './admin-appointments.routes';
+import type { AdminAppointmentsService } from './admin-appointments.service';
 
 const TUESDAY_10AM = '2026-10-06T10:00:00-03:00';
 const TUESDAY_10AM_UTC = '2026-10-06T13:00:00.000Z';
@@ -363,5 +367,32 @@ describe('GET /api/admin/appointments/:id/history', () => {
       headers: { cookie: admin },
     });
     expect(expectProblem(malformed, 422).code).toBe('VALIDATION_FAILED');
+  });
+
+  it('answers only the documented fields, whatever the service returns', async () => {
+    const entry = {
+      id: randomUUID(),
+      occurredAt: TUESDAY_10AM_UTC,
+      action: 'APPOINTMENT_CREATED',
+      fromStatus: null,
+      toStatus: 'CONFIRMED',
+      actor: { id: randomUUID(), name: 'Admin', role: 'ADMIN' },
+    };
+    const service = {
+      history: () => Promise.resolve({ items: [{ ...entry, ipAddress: '10.0.0.7' }] }),
+    } as unknown as AdminAppointmentsService;
+    const admin = { id: randomUUID(), name: 'Admin', email: ADMIN_EMAIL, role: 'ADMIN' } as const;
+    app = Fastify();
+    await app.register(rateLimit, { global: false });
+    const guards = registerAuthGuards(app, () => Promise.resolve(admin));
+    await app.register(adminAppointmentsRoutes, {
+      prefix: '/api/admin/appointments',
+      service,
+      guards,
+    });
+
+    const response = await app.inject(`/api/admin/appointments/${randomUUID()}/history`);
+
+    expect(response.json()).toEqual({ items: [entry] });
   });
 });
