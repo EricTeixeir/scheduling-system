@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+
+import { ReportError } from './report-gate';
+import { checkScanHealth, parseSpecOperations } from './scan-health';
+
+const SCANNER = '172.31.250.10';
+
+function logLine(ip: string, request: string, status: number): string {
+  return `${ip} - - [11/Dec/2026:00:16:26 +0000] "${request}" ${String(status)} 15 "-" "ZAP"`;
+}
+
+const SPEC = {
+  openapi: '3.0.3',
+  paths: {
+    '/api/health': { get: {} },
+    '/api/appointments/{id}/cancel': { parameters: [], post: {} },
+  },
+};
+
+const ATTACKED_LOG = [
+  'banner line that is not an access log',
+  logLine(SCANNER, 'GET /api/health?probe=1 HTTP/1.1', 200),
+  logLine(SCANNER, 'POST /api/appointments/id/cancel HTTP/1.1', 401),
+].join('\n');
+
+describe('parseSpecOperations', () => {
+  it('lists each method of each path, ignoring non-operation keys', () => {
+    expect(parseSpecOperations(SPEC)).toEqual([
+      { method: 'get', path: '/api/health' },
+      { method: 'post', path: '/api/appointments/{id}/cancel' },
+    ]);
+  });
+
+  it('fails when the document has no operations', () => {
+    expect(() => parseSpecOperations({ paths: {} })).toThrow(ReportError);
+    expect(() => parseSpecOperations('not a spec')).toThrow(ReportError);
+  });
+});
+
+describe('checkScanHealth', () => {
+  it('passes when every operation got a request and nothing was rate limited', () => {
+    expect(checkScanHealth(ATTACKED_LOG, SCANNER, parseSpecOperations(SPEC))).toEqual({
+      scannerRequests: 2,
+      problems: [],
+    });
+  });
+
+  it('fails closed on an empty log or one without the scanner', () => {
+    expect(checkScanHealth('', SCANNER).problems).toEqual([
+      `the web log has no request from the scanner (${SCANNER})`,
+    ]);
+    const otherClient = logLine('127.0.0.1', 'GET /api/health HTTP/1.1', 200);
+    expect(checkScanHealth(otherClient, SCANNER).scannerRequests).toBe(0);
+  });
+
+  it('counts only the 429 responses sent to the scanner', () => {
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'GET /api/health HTTP/1.1', 429),
+      logLine(SCANNER, 'GET /api/health HTTP/1.1', 429),
+      logLine('172.31.250.20', 'GET /api/health HTTP/1.1', 429),
+    ].join('\n');
+    expect(checkScanHealth(log, SCANNER).problems).toEqual([
+      'the scanner got 2 responses 429 (rate limited)',
+    ]);
+  });
+
+  it('names an operation in the spec the scanner never requested', () => {
+    const spec = { paths: { ...SPEC.paths, '/api/fictitious/{id}': { delete: {} } } };
+    expect(checkScanHealth(ATTACKED_LOG, SCANNER, parseSpecOperations(spec)).problems).toEqual([
+      'operations the scanner never requested: DELETE /api/fictitious/{id}',
+    ]);
+  });
+
+  it('matches the method and every literal segment of the path', () => {
+    const log = [
+      logLine(SCANNER, 'GET /api/appointments/id/cancel HTTP/1.1', 404),
+      logLine(SCANNER, 'POST /api/appointments/id/cancel/extra HTTP/1.1', 404),
+      logLine(SCANNER, 'POST /api/appointments//cancel HTTP/1.1', 404),
+      logLine(SCANNER, 'garbage', 400),
+    ].join('\n');
+    const cancel = [{ method: 'post', path: '/api/appointments/{id}/cancel' }];
+    expect(checkScanHealth(log, SCANNER, cancel).problems).toEqual([
+      'operations the scanner never requested: POST /api/appointments/{id}/cancel',
+    ]);
+  });
+});

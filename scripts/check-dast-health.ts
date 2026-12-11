@@ -1,0 +1,29 @@
+import { readFileSync } from 'node:fs';
+
+import { checkScanHealth, parseSpecOperations } from './dast/scan-health';
+
+function readText(path: string): string {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- paths come from check-dast.sh, not from a client.
+  return readFileSync(path, 'utf8');
+}
+
+function main([logPath, scannerIp, specPath]: string[]): boolean {
+  if (!logPath || !scannerIp) {
+    throw new Error('usage: check-dast-health.ts <nginx.log> <scanner-ip> [openapi.json]');
+  }
+  const operations = specPath
+    ? parseSpecOperations(JSON.parse(readText(specPath)) as unknown)
+    : undefined;
+  const { scannerRequests, problems } = checkScanHealth(readText(logPath), scannerIp, operations);
+  console.log(`Scanner requests seen by the web server: ${String(scannerRequests)}`);
+  if (operations) console.log(`Operations in the served spec: ${String(operations.length)}`);
+  for (const problem of problems) console.error(`Unhealthy scan: ${problem}`);
+  return problems.length === 0;
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2)) ? 0 : 1;
+} catch (error) {
+  console.error(`check-dast-health: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+}
