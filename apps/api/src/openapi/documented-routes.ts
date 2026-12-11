@@ -21,7 +21,7 @@ export function collectRoutes(app: FastifyInstance): Set<string> {
 
 export function assertRoutesMatchOperations(
   routes: ReadonlySet<string>,
-  operations: readonly ApiOperation[] = API_OPERATIONS,
+  operations: readonly ApiOperation[] = Object.values(API_OPERATIONS),
 ): void {
   const documented = new Set(operations.map(({ method, path }) => routeKey(method, path)));
   const undocumented = [...routes].filter((route) => !documented.has(route));

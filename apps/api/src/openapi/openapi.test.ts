@@ -44,14 +44,16 @@ describe(`GET ${OPENAPI_PATH}`, () => {
       .flatMap((operations) => Object.values(operations))
       .filter((operation) => operation.security !== undefined);
     expect(secured).toHaveLength(
-      API_OPERATIONS.filter(({ access }) => access === 'session').length,
+      Object.values(API_OPERATIONS).filter(({ access }) => access !== 'public').length,
     );
     expect(document.paths['/api/appointments/{id}/cancel']).toBeDefined();
   });
 });
 
 describe('every operation that requires a session', () => {
-  const sessionOperations = API_OPERATIONS.filter(({ access }) => access === 'session');
+  const sessionOperations = Object.values(API_OPERATIONS).filter(
+    ({ access }) => access !== 'public',
+  );
 
   it.each(sessionOperations.map(({ method, path }) => [method, path] as const))(
     '%s %s answers 401 without a session',
