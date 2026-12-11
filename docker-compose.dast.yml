@@ -29,5 +29,9 @@ services:
     networks:
       default:
         ipv4_address: 172.31.250.10
+    environment:
+      ZAP_AUTH_HEADER: Cookie
+      ZAP_AUTH_HEADER_SITE: web
+      ZAP_AUTH_HEADER_VALUE: ${DAST_SESSION_COOKIE:-}
     volumes:
       - ${DAST_REPORT_DIR:?set by scripts/check-dast.sh}:/zap/wrk

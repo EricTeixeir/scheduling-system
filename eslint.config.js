@@ -19,6 +19,11 @@ export default defineConfig(
   tseslint.configs.strictTypeChecked,
   security.configs.recommended,
   {
+    files: ['scripts/**/*.mjs'],
+    // TypeScript checks these files (checkJs) and already reports undefined names.
+    rules: { 'no-undef': 'off' },
+  },
+  {
     languageOptions: {
       parserOptions: {
         // Each file is checked with the nearest tsconfig.json (root or workspace).
