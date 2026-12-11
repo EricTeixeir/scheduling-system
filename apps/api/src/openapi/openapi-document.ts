@@ -1,4 +1,4 @@
-import { problemDetailsSchema } from '@scheduling/shared';
+import { problemDetailsSchema, uuidSchema } from '@scheduling/shared';
 import { z } from 'zod';
 
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../http/csrf';
@@ -43,7 +43,7 @@ function headerParameters(operation: ApiOperation) {
       name: IDEMPOTENCY_KEY_HEADER,
       in: 'header',
       required: true,
-      schema: { type: 'string', format: 'uuid' },
+      schema: jsonSchema(uuidSchema, 'input'),
     });
   }
   return headers;
