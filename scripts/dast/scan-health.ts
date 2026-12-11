@@ -1,4 +1,4 @@
-import { ReportError } from './report-gate';
+import { isRecord, ReportError } from './report-gate';
 
 export interface Operation {
   readonly method: string;
@@ -33,10 +33,6 @@ function parseLine(line: string): LoggedRequest | undefined {
     status: Number(status),
     ...(method && target && { method: method.toLowerCase(), path: target.split('?')[0] }),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function parseSpecOperations(spec: unknown): Operation[] {
