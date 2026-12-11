@@ -89,12 +89,15 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: sh scripts/check-dast.sh baseline reports
-      - name: Relatório do ZAP
+      - name: Scan ativo pela spec OpenAPI
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-dast.sh active reports
+      - name: Relatórios do ZAP
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zap-baseline-report
-          path: reports/zap-baseline.json
+          name: zap-reports
+          path: reports/zap-*.json
           if-no-files-found: warn
 
   secrets:
