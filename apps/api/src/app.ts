@@ -36,6 +36,8 @@ import { createAvailabilityService } from './modules/availability/availability.s
 import type { ScheduleBlockRepository } from './modules/schedule-blocks/schedule-blocks.ports';
 import { scheduleBlocksRoutes } from './modules/schedule-blocks/schedule-blocks.routes';
 import { createScheduleBlocksService } from './modules/schedule-blocks/schedule-blocks.service';
+import { assertRoutesMatchOperations, collectRoutes } from './openapi/documented-routes';
+import { docsRoutes } from './routes/docs';
 import { healthRoutes } from './routes/health';
 
 const CONNECTION_TIMEOUT_MS = 15_000;
@@ -84,6 +86,7 @@ export async function buildApp({
     },
   });
 
+  const routes = collectRoutes(app);
   app.removeContentTypeParser('text/plain');
   app.addHook('onRequest', echoRequestId);
   app.setErrorHandler(handleError);
@@ -105,6 +108,7 @@ export async function buildApp({
   });
 
   await app.register(healthRoutes, { prefix: '/api', prisma });
+  await app.register(docsRoutes);
   await app.register(authRoutes, {
     prefix: '/api/auth',
     service: authService,
@@ -148,5 +152,6 @@ export async function buildApp({
     guards,
   });
 
+  assertRoutesMatchOperations(routes);
   return app;
 }

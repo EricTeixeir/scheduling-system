@@ -1,0 +1,106 @@
+import { problemDetailsSchema } from '@scheduling/shared';
+import { z } from 'zod';
+
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../http/csrf';
+import { IDEMPOTENCY_KEY_HEADER } from '../http/idempotency-key';
+import { ACCESS_TOKEN_COOKIE } from '../modules/auth/auth-cookies';
+import { API_OPERATIONS, type ApiOperation } from './api-operations';
+
+type JsonSchema = z.core.JSONSchema.BaseSchema;
+
+const SESSION_SCHEME = 'sessionCookie';
+
+function jsonSchema(schema: z.ZodType, io: 'input' | 'output'): JsonSchema {
+  return z.toJSONSchema(schema, { target: 'openapi-3.0', io });
+}
+
+export function openApiPath(fastifyPath: string): string {
+  return fastifyPath.replace(/:(\w+)/g, '{$1}');
+}
+
+function objectParameters(schema: z.ZodType, location: 'path' | 'query') {
+  const { properties = {}, required = [] } = jsonSchema(schema, 'input');
+  return Object.entries(properties).map(([name, property]) => ({
+    name,
+    in: location,
+    required: location === 'path' || required.includes(name),
+    schema: property,
+  }));
+}
+
+function headerParameters(operation: ApiOperation) {
+  const headers = [];
+  if (operation.method !== 'get') {
+    headers.push({
+      name: CSRF_HEADER,
+      in: 'header',
+      required: true,
+      schema: { type: 'string', enum: [CSRF_HEADER_VALUE] },
+    });
+  }
+  if (operation.idempotencyKey) {
+    headers.push({
+      name: IDEMPOTENCY_KEY_HEADER,
+      in: 'header',
+      required: true,
+      schema: { type: 'string', format: 'uuid' },
+    });
+  }
+  return headers;
+}
+
+function jsonContent(mediaType: string, schema: JsonSchema) {
+  return { [mediaType]: { schema } };
+}
+
+function toOperation(operation: ApiOperation) {
+  const parameters = [
+    ...(operation.params ? objectParameters(operation.params, 'path') : []),
+    ...(operation.query ? objectParameters(operation.query, 'query') : []),
+    ...headerParameters(operation),
+  ];
+  const success = operation.response
+    ? {
+        description: 'Success',
+        content: jsonContent('application/json', jsonSchema(operation.response, 'output')),
+      }
+    : { description: 'Success' };
+  return {
+    ...(parameters.length > 0 && { parameters }),
+    ...(operation.body && {
+      requestBody: {
+        required: true,
+        content: jsonContent('application/json', jsonSchema(operation.body, 'input')),
+      },
+    }),
+    ...(operation.access === 'session' && { security: [{ [SESSION_SCHEME]: [] }] }),
+    responses: {
+      [String(operation.status)]: success,
+      default: {
+        description: 'Problem details (RFC 9457)',
+        content: jsonContent(
+          'application/problem+json',
+          jsonSchema(problemDetailsSchema, 'output'),
+        ),
+      },
+    },
+  };
+}
+
+export function buildOpenApiDocument(operations: readonly ApiOperation[] = API_OPERATIONS) {
+  const paths = new Map<string, Record<string, unknown>>();
+  for (const operation of operations) {
+    const path = openApiPath(operation.path);
+    paths.set(path, { ...paths.get(path), [operation.method]: toOperation(operation) });
+  }
+  return {
+    openapi: '3.0.3',
+    info: { title: 'Scheduling System API', version: '1.0.0' },
+    paths: Object.fromEntries(paths),
+    components: {
+      securitySchemes: {
+        [SESSION_SCHEME]: { type: 'apiKey', in: 'cookie', name: ACCESS_TOKEN_COOKIE },
+      },
+    },
+  };
+}
