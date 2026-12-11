@@ -28,8 +28,12 @@ run_scan() {
     "$report_arg/$report_name" "$repo_root/scripts/dast/accepted-alerts.json" "$target"
 }
 
-if [ "$mode" != "baseline" ] || [ -z "$report_arg" ]; then
-  echo "usage: check-dast.sh baseline <report-dir>" >&2
+case "$mode" in
+  baseline | active) ;;
+  *) mode="" ;;
+esac
+if [ -z "$mode" ] || [ -z "$report_arg" ]; then
+  echo "usage: check-dast.sh baseline|active <report-dir>" >&2
   exit 2
 fi
 
@@ -42,4 +46,8 @@ chmod a+rwx "$DAST_REPORT_DIR"
 trap 'dast_compose --profile scan down -v' EXIT
 dast_compose up -d --build --wait
 
-run_scan zap-baseline.json zap-baseline.py -t "$target" -j
+if [ "$mode" = "baseline" ]; then
+  run_scan zap-baseline.json zap-baseline.py -t "$target" -j
+else
+  run_scan zap-active.json zap-api-scan.py -t "$target/api/docs/openapi.json" -f openapi
+fi
