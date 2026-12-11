@@ -39,6 +39,7 @@ describe('loadConfig', () => {
       trustedProxies: ['loopback', 'uniquelocal'],
       bodyLimitBytes: 16_384,
       rateLimitMax: 100,
+      rateLimitAllowlist: [],
     });
   });
 
@@ -58,6 +59,7 @@ describe('loadConfig', () => {
       TRUST_PROXY: '10.0.0.0/8, ::1, 172.18.0.5',
       BODY_LIMIT_BYTES: '2048',
       RATE_LIMIT_MAX: '5',
+      RATE_LIMIT_ALLOWLIST: '172.31.250.10, ::1',
       PATH: '/usr/bin',
     });
     expect(config).toMatchObject({
@@ -72,6 +74,7 @@ describe('loadConfig', () => {
       trustedProxies: ['10.0.0.0/8', '::1', '172.18.0.5'],
       bodyLimitBytes: 2048,
       rateLimitMax: 5,
+      rateLimitAllowlist: ['172.31.250.10', '::1'],
     });
     expect(config).not.toHaveProperty('PATH');
   });
@@ -116,6 +119,8 @@ describe('loadConfig', () => {
     ['TRUST_PROXY', '10.0.0.0/33'],
     ['TRUST_PROXY', '10.0.0.0/8/1'],
     ['BODY_LIMIT_BYTES', '77'],
+    ['RATE_LIMIT_ALLOWLIST', 'scanner'],
+    ['RATE_LIMIT_ALLOWLIST', '172.31.250.0/24'],
   ])('rejects %s=%s naming the variable but not the value', (name, value) => {
     const message = configError({ DATABASE_URL, [name]: value });
     expect(message).toContain(`${name}:`);

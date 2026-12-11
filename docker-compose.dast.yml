@@ -1,0 +1,33 @@
+# Overlay used only by scripts/check-dast.sh, always under its own project name
+# (-p scheduling-system-dast). It exempts the scanner's fixed IP from rate limiting, so the scan
+# sees the application instead of 429 responses. Never use it to run the app.
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
+configs:
+  rate-limit-allowlist:
+    file: ./scripts/dast/rate-limit-allowlist.conf
+
+services:
+  api:
+    environment:
+      RATE_LIMIT_ALLOWLIST: 172.31.250.10
+
+  web:
+    ports: !reset []
+    configs:
+      - source: rate-limit-allowlist
+        target: /etc/nginx/rate-limit-allowlist.conf
+
+  zap:
+    image: zaproxy/zap-stable:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af
+    profiles: [scan]
+    networks:
+      default:
+        ipv4_address: 172.31.250.10
+    volumes:
+      - ${DAST_REPORT_DIR:?set by scripts/check-dast.sh}:/zap/wrk

@@ -8,12 +8,13 @@ export default defineConfig({
       'packages/shared',
       'apps/api',
       'apps/web',
+      { test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts'] } },
       // Business-rule tests over HTTP live in vitest.rules.config.ts.
     ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'clover', 'json', 'lcov'],
-      include: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'],
+      include: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts', 'scripts/dast/**/*.ts'],
       // Test helpers and generated Prisma Client are not our production code. server.ts is the
       // process bootstrap (listen, signals, exit) and is exercised by running the API, not by tests.
       // *.repository.ts are thin Prisma queries whose behavior is the SQL itself; they are verified
@@ -55,6 +56,12 @@ export default defineConfig({
           statements: 80,
         },
         'apps/api/src/modules/**': {
+          lines: 80,
+          functions: 80,
+          branches: 80,
+          statements: 80,
+        },
+        'scripts/dast/**': {
           lines: 80,
           functions: 80,
           branches: 80,
