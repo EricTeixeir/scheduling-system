@@ -95,6 +95,7 @@ describe('parameter examples', () => {
   interface Parameter {
     name: string;
     in: string;
+    example?: unknown;
     schema: { example?: unknown; enum?: unknown[] };
   }
   const document = buildOpenApiDocument() as unknown as {
@@ -105,7 +106,7 @@ describe('parameter examples', () => {
     const parameters = document.paths[openApiPath(operation.path)]?.[operation.method]?.parameters;
     const examples = (parameters ?? [])
       .filter((parameter) => parameter.in === location && parameter.schema.enum === undefined)
-      .map((parameter) => [parameter.name, parameter.schema.example] as const);
+      .map((parameter) => [parameter.name, parameter.example] as const);
     expect(examples.filter(([, example]) => example === undefined)).toEqual([]);
     return Object.fromEntries(examples);
   }

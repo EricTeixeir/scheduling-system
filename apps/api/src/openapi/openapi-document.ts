@@ -18,33 +18,43 @@ export function openApiPath(fastifyPath: string): string {
   return fastifyPath.replace(/:(\w+)/g, '{$1}');
 }
 
-function objectParameters(schema: z.ZodType, location: 'path' | 'query') {
-  const { properties = {}, required = [] } = jsonSchema(schema, 'input');
-  return Object.entries(properties).map(([name, property]) => ({
+// The example sits on the parameter, not in its schema: ZAP's OpenAPI parser turns a schema
+// example with format "date" into a Java Date and sends "Fri Jan 15 00:00:00 UTC 2027".
+function parameter(
+  name: string,
+  location: string,
+  required: boolean,
+  schema: z.core.JSONSchema._JSONSchema,
+) {
+  if (typeof schema === 'boolean') return { name, in: location, required, schema };
+  const { example, ...withoutExample } = schema;
+  return {
     name,
     in: location,
-    required: location === 'path' || required.includes(name),
-    schema: property,
-  }));
+    required,
+    schema: withoutExample,
+    ...(example !== undefined && { example }),
+  };
+}
+
+function objectParameters(schema: z.ZodType, location: 'path' | 'query') {
+  const { properties = {}, required = [] } = jsonSchema(schema, 'input');
+  return Object.entries(properties).map(([name, property]) =>
+    parameter(name, location, location === 'path' || required.includes(name), property),
+  );
 }
 
 function headerParameters(operation: ApiOperation) {
   const headers = [];
   if (operation.method !== 'get') {
-    headers.push({
-      name: CSRF_HEADER,
-      in: 'header',
-      required: true,
-      schema: { type: 'string', enum: [CSRF_HEADER_VALUE] },
-    });
+    headers.push(
+      parameter(CSRF_HEADER, 'header', true, { type: 'string', enum: [CSRF_HEADER_VALUE] }),
+    );
   }
   if (operation.idempotencyKey) {
-    headers.push({
-      name: IDEMPOTENCY_KEY_HEADER,
-      in: 'header',
-      required: true,
-      schema: jsonSchema(uuidSchema, 'input'),
-    });
+    headers.push(
+      parameter(IDEMPOTENCY_KEY_HEADER, 'header', true, jsonSchema(uuidSchema, 'input')),
+    );
   }
   return headers;
 }
