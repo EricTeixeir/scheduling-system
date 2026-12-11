@@ -73,7 +73,7 @@ function toOperation(operation: ApiOperation) {
         content: jsonContent('application/json', jsonSchema(operation.body, 'input')),
       },
     }),
-    ...(operation.access === 'session' && { security: [{ [SESSION_SCHEME]: [] }] }),
+    ...(operation.access !== 'public' && { security: [{ [SESSION_SCHEME]: [] }] }),
     responses: {
       [String(operation.status)]: success,
       default: {
@@ -87,7 +87,9 @@ function toOperation(operation: ApiOperation) {
   };
 }
 
-export function buildOpenApiDocument(operations: readonly ApiOperation[] = API_OPERATIONS) {
+export function buildOpenApiDocument(
+  operations: readonly ApiOperation[] = Object.values(API_OPERATIONS),
+) {
   const paths = new Map<string, Record<string, unknown>>();
   for (const operation of operations) {
     const path = openApiPath(operation.path);

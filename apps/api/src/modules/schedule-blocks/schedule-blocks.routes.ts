@@ -1,15 +1,12 @@
-import {
-  createScheduleBlockSchema,
-  idParamsSchema,
-  scheduleBlockListSchema,
-  scheduleBlockSchema,
-} from '@scheduling/shared';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 
 import { currentUser, type AuthGuards } from '../../http/auth-guards';
 import { parseInput } from '../../http/parse-input';
+import { API_OPERATIONS } from '../../openapi/api-operations';
 import type { RequestContext } from '../appointments/appointments.service';
 import type { ScheduleBlocksService } from './schedule-blocks.service';
+
+const { listScheduleBlocks, createScheduleBlock, deleteScheduleBlock } = API_OPERATIONS;
 
 export interface ScheduleBlocksRoutesOptions {
   readonly service: ScheduleBlocksService;
@@ -25,22 +22,36 @@ export const scheduleBlocksRoutes: FastifyPluginAsync<ScheduleBlocksRoutesOption
   app,
   { service, guards },
 ) => {
-  app.addHook('preHandler', guards.requireAuth);
-  app.addHook('preHandler', guards.requireRole('ADMIN'));
+  app.get(
+    '/',
+    { preHandler: guards.forAccess(listScheduleBlocks.access) },
+    async (_request, reply) => {
+      const items = await service.list();
+      return reply
+        .code(listScheduleBlocks.status)
+        .send(listScheduleBlocks.response.parse({ items }));
+    },
+  );
 
-  app.get('/', async () => scheduleBlockListSchema.parse({ items: await service.list() }));
+  app.post(
+    '/',
+    { preHandler: guards.forAccess(createScheduleBlock.access) },
+    async (request, reply) => {
+      const input = parseInput(createScheduleBlock.body, request.body);
+      const block = await service.create(requestContext(request), input);
+      return reply.code(createScheduleBlock.status).send(createScheduleBlock.response.parse(block));
+    },
+  );
 
-  app.post('/', async (request, reply) => {
-    const input = parseInput(createScheduleBlockSchema, request.body);
-    const block = await service.create(requestContext(request), input);
-    return reply.code(201).send(scheduleBlockSchema.parse(block));
-  });
-
-  app.delete('/:id', async (request, reply) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    await service.removeIfExists(requestContext(request), id);
-    return reply.code(204).send();
-  });
+  app.delete(
+    '/:id',
+    { preHandler: guards.forAccess(deleteScheduleBlock.access) },
+    async (request, reply) => {
+      const { id } = parseInput(deleteScheduleBlock.params, request.params);
+      await service.removeIfExists(requestContext(request), id);
+      return reply.code(deleteScheduleBlock.status).send();
+    },
+  );
 
   return Promise.resolve();
 };

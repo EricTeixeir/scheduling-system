@@ -36,7 +36,12 @@ import { createAvailabilityService } from './modules/availability/availability.s
 import type { ScheduleBlockRepository } from './modules/schedule-blocks/schedule-blocks.ports';
 import { scheduleBlocksRoutes } from './modules/schedule-blocks/schedule-blocks.routes';
 import { createScheduleBlocksService } from './modules/schedule-blocks/schedule-blocks.service';
-import { assertRoutesMatchOperations, collectRoutes } from './openapi/documented-routes';
+import { ADMIN_PATH_PREFIX } from './openapi/api-operations';
+import {
+  assertAdminOperationsRequireAdmin,
+  assertRoutesMatchOperations,
+  collectRoutes,
+} from './openapi/documented-routes';
 import { docsRoutes } from './routes/docs';
 import { healthRoutes } from './routes/health';
 
@@ -137,21 +142,22 @@ export async function buildApp({
     ...businessRules,
   });
   await app.register(adminAppointmentsRoutes, {
-    prefix: '/api/admin/appointments',
+    prefix: `${ADMIN_PATH_PREFIX}/appointments`,
     service: adminService,
     guards,
   });
   await app.register(adminClientsRoutes, {
-    prefix: '/api/admin/clients',
+    prefix: `${ADMIN_PATH_PREFIX}/clients`,
     service: adminService,
     guards,
   });
   await app.register(scheduleBlocksRoutes, {
-    prefix: '/api/admin/blocks',
+    prefix: `${ADMIN_PATH_PREFIX}/blocks`,
     service: createScheduleBlocksService({ blocks: scheduleBlocks, ...businessRules }),
     guards,
   });
 
   assertRoutesMatchOperations(routes);
+  assertAdminOperationsRequireAdmin();
   return app;
 }

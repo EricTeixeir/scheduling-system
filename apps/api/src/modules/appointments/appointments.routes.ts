@@ -1,10 +1,3 @@
-import {
-  appointmentSchema,
-  clientAppointmentsQuerySchema,
-  createAppointmentSchema,
-  idParamsSchema,
-  paginatedSchema,
-} from '@scheduling/shared';
 import type {
   FastifyInstance,
   FastifyPluginAsync,
@@ -16,11 +9,12 @@ import { RateLimitedError } from '../../errors/app-errors';
 import { currentUser, type AuthGuards } from '../../http/auth-guards';
 import { IDEMPOTENT_REPLAY_HEADER, parseIdempotencyKey } from '../../http/idempotency-key';
 import { parseInput } from '../../http/parse-input';
+import { API_OPERATIONS } from '../../openapi/api-operations';
 import type { AppointmentsService, RequestContext } from './appointments.service';
 
 export const CREATE_REQUESTS_PER_USER_PER_MINUTE = 10;
 
-const appointmentPageSchema = paginatedSchema(appointmentSchema);
+const { createAppointment, listOwnAppointments, cancelAppointment } = API_OPERATIONS;
 
 export interface AppointmentsRoutesOptions {
   readonly service: AppointmentsService;
@@ -51,26 +45,40 @@ export const appointmentsRoutes: FastifyPluginAsync<AppointmentsRoutesOptions> =
   app,
   { service, guards },
 ) => {
-  const clientOnly = [guards.requireAuth, guards.requireRole('CLIENT')];
+  app.post(
+    '/',
+    { preHandler: [...guards.forAccess(createAppointment.access), bookingRateLimit(app)] },
+    async (request, reply) => {
+      const idempotencyKey = parseIdempotencyKey(request.headers['idempotency-key']);
+      const input = parseInput(createAppointment.body, request.body);
+      const result = await service.create(requestContext(request), { idempotencyKey, input });
+      if (result.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
+      // jsonb reorders object keys; re-parsing restores the field order, so a replay is byte-identical.
+      return reply
+        .code(createAppointment.status)
+        .send(createAppointment.response.parse(result.body));
+    },
+  );
 
-  app.post('/', { preHandler: [...clientOnly, bookingRateLimit(app)] }, async (request, reply) => {
-    const idempotencyKey = parseIdempotencyKey(request.headers['idempotency-key']);
-    const input = parseInput(createAppointmentSchema, request.body);
-    const result = await service.create(requestContext(request), { idempotencyKey, input });
-    if (result.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
-    // jsonb reorders object keys; re-parsing restores the field order, so a replay is byte-identical.
-    return reply.code(result.status).send(appointmentSchema.parse(result.body));
-  });
+  app.get(
+    '/',
+    { preHandler: guards.forAccess(listOwnAppointments.access) },
+    async (request, reply) => {
+      const query = parseInput(listOwnAppointments.query, request.query);
+      const page = await service.listOwn(currentUser(request).id, query);
+      return reply.code(listOwnAppointments.status).send(listOwnAppointments.response.parse(page));
+    },
+  );
 
-  app.get('/', { preHandler: clientOnly }, async (request) => {
-    const query = parseInput(clientAppointmentsQuerySchema, request.query);
-    return appointmentPageSchema.parse(await service.listOwn(currentUser(request).id, query));
-  });
-
-  app.post('/:id/cancel', { preHandler: clientOnly }, async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    return appointmentSchema.parse(await service.cancel(requestContext(request), id));
-  });
+  app.post(
+    '/:id/cancel',
+    { preHandler: guards.forAccess(cancelAppointment.access) },
+    async (request, reply) => {
+      const { id } = parseInput(cancelAppointment.params, request.params);
+      const cancelled = await service.cancel(requestContext(request), id);
+      return reply.code(cancelAppointment.status).send(cancelAppointment.response.parse(cancelled));
+    },
+  );
 
   return Promise.resolve();
 };

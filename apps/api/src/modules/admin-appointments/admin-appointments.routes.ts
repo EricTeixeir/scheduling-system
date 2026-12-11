@@ -1,71 +1,90 @@
-import {
-  adminAppointmentSchema,
-  adminAppointmentsQuerySchema,
-  adminCreateAppointmentSchema,
-  adminSummarySchema,
-  clientSearchQuerySchema,
-  clientSearchResponseSchema,
-  idParamsSchema,
-  paginatedSchema,
-  updateAppointmentStatusSchema,
-} from '@scheduling/shared';
-import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 
 import { currentUser, type AuthGuards } from '../../http/auth-guards';
 import { IDEMPOTENT_REPLAY_HEADER, parseIdempotencyKey } from '../../http/idempotency-key';
 import { parseInput } from '../../http/parse-input';
+import { API_OPERATIONS } from '../../openapi/api-operations';
 import { bookingRateLimit, requestContext } from '../appointments/appointments.routes';
 import type { AdminAppointmentsService } from './admin-appointments.service';
 
-const adminAppointmentPageSchema = paginatedSchema(adminAppointmentSchema);
+const {
+  adminCreateAppointment,
+  adminSummary,
+  adminListAppointments,
+  adminUpdateStatus,
+  adminAppointmentHistory,
+  adminSearchClients,
+} = API_OPERATIONS;
 
 export interface AdminAppointmentsRoutesOptions {
   readonly service: AdminAppointmentsService;
   readonly guards: AuthGuards;
 }
 
-function requireAdmin(app: FastifyInstance, guards: AuthGuards): void {
-  app.addHook('preHandler', guards.requireAuth);
-  app.addHook('preHandler', guards.requireRole('ADMIN'));
-}
-
 export const adminAppointmentsRoutes: FastifyPluginAsync<AdminAppointmentsRoutesOptions> = (
   app,
   { service, guards },
 ) => {
-  requireAdmin(app, guards);
+  app.post(
+    '/',
+    { preHandler: [...guards.forAccess(adminCreateAppointment.access), bookingRateLimit(app)] },
+    async (request, reply) => {
+      const idempotencyKey = parseIdempotencyKey(request.headers['idempotency-key']);
+      const input = parseInput(adminCreateAppointment.body, request.body);
+      const result = await service.create(requestContext(request), { idempotencyKey, input });
+      if (result.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
+      return reply
+        .code(adminCreateAppointment.status)
+        .send(adminCreateAppointment.response.parse(result.body));
+    },
+  );
 
-  app.post('/', { preHandler: bookingRateLimit(app) }, async (request, reply) => {
-    const idempotencyKey = parseIdempotencyKey(request.headers['idempotency-key']);
-    const input = parseInput(adminCreateAppointmentSchema, request.body);
-    const result = await service.create(requestContext(request), { idempotencyKey, input });
-    if (result.replayed) reply.header(IDEMPOTENT_REPLAY_HEADER, 'true');
-    return reply.code(result.status).send(adminAppointmentSchema.parse(result.body));
-  });
+  app.get(
+    '/summary',
+    { preHandler: guards.forAccess(adminSummary.access) },
+    async (_request, reply) =>
+      reply.code(adminSummary.status).send(adminSummary.response.parse(await service.summary())),
+  );
 
-  app.get('/summary', async () => adminSummarySchema.parse(await service.summary()));
+  app.get(
+    '/',
+    { preHandler: guards.forAccess(adminListAppointments.access) },
+    async (request, reply) => {
+      const query = parseInput(adminListAppointments.query, request.query);
+      const page = await service.list(query);
+      return reply
+        .code(adminListAppointments.status)
+        .send(adminListAppointments.response.parse(page));
+    },
+  );
 
-  app.get('/', async (request) => {
-    const query = parseInput(adminAppointmentsQuerySchema, request.query);
-    return adminAppointmentPageSchema.parse(await service.list(query));
-  });
+  app.post(
+    '/:id/status',
+    { preHandler: guards.forAccess(adminUpdateStatus.access) },
+    async (request, reply) => {
+      const { id } = parseInput(adminUpdateStatus.params, request.params);
+      const { status } = parseInput(adminUpdateStatus.body, request.body);
+      const { id: actorId, role } = currentUser(request);
+      const updated = await service.updateStatus(
+        { actor: { id: actorId, role }, requestId: request.id },
+        id,
+        status,
+      );
+      return reply.code(adminUpdateStatus.status).send(adminUpdateStatus.response.parse(updated));
+    },
+  );
 
-  app.post('/:id/status', async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    const { status } = parseInput(updateAppointmentStatusSchema, request.body);
-    const { id: actorId, role } = currentUser(request);
-    const updated = await service.updateStatus(
-      { actor: { id: actorId, role }, requestId: request.id },
-      id,
-      status,
-    );
-    return adminAppointmentSchema.parse(updated);
-  });
-
-  app.get('/:id/history', async (request) => {
-    const { id } = parseInput(idParamsSchema, request.params);
-    return service.history(id);
-  });
+  app.get(
+    '/:id/history',
+    { preHandler: guards.forAccess(adminAppointmentHistory.access) },
+    async (request, reply) => {
+      const { id } = parseInput(adminAppointmentHistory.params, request.params);
+      const history = await service.history(id);
+      return reply
+        .code(adminAppointmentHistory.status)
+        .send(adminAppointmentHistory.response.parse(history));
+    },
+  );
 
   return Promise.resolve();
 };
@@ -74,12 +93,15 @@ export const adminClientsRoutes: FastifyPluginAsync<AdminAppointmentsRoutesOptio
   app,
   { service, guards },
 ) => {
-  requireAdmin(app, guards);
-
-  app.get('/', async (request) => {
-    const { q } = parseInput(clientSearchQuerySchema, request.query);
-    return clientSearchResponseSchema.parse(await service.searchClients(q));
-  });
+  app.get(
+    '/',
+    { preHandler: guards.forAccess(adminSearchClients.access) },
+    async (request, reply) => {
+      const { q } = parseInput(adminSearchClients.query, request.query);
+      const clients = await service.searchClients(q);
+      return reply.code(adminSearchClients.status).send(adminSearchClients.response.parse(clients));
+    },
+  );
 
   return Promise.resolve();
 };
