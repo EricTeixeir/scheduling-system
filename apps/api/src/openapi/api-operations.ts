@@ -26,6 +26,7 @@ import type { z } from 'zod';
 import type { Access } from '../http/auth-guards';
 
 export const OPENAPI_PATH = '/api/docs/openapi.json';
+export const ADMIN_PATH_PREFIX = '/api/admin';
 
 export type HttpMethod = 'get' | 'post' | 'delete';
 

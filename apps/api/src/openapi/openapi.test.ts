@@ -7,7 +7,10 @@ import { IDEMPOTENCY_KEY_HEADER } from '../http/idempotency-key';
 import { buildTestApp } from '../test/build-test-app';
 import { ADMIN_EMAIL, loginOrRegisterClient, startTestServer } from '../test/http-client';
 import { API_OPERATIONS, OPENAPI_PATH, type ApiOperation } from './api-operations';
-import { assertRoutesMatchOperations } from './documented-routes';
+import {
+  assertAdminOperationsRequireAdmin,
+  assertRoutesMatchOperations,
+} from './documented-routes';
 
 const ANY_ID = '7d0f8a52-2f6b-4c2e-9a8e-3b1f5c6d7e8f';
 
@@ -34,6 +37,36 @@ describe('assertRoutesMatchOperations', () => {
     expect(() => {
       assertRoutesMatchOperations(new Set(['GET /api/new']), [login]);
     }).toThrow(/without an operation: GET \/api\/new\..*without a route: POST \/api\/auth\/login/);
+  });
+});
+
+describe('assertAdminOperationsRequireAdmin', () => {
+  const summary = {
+    method: 'get',
+    path: '/api/admin/appointments/summary',
+    access: 'ADMIN',
+    status: 200,
+  } as const;
+
+  it('accepts admin operations restricted to ADMIN and ignores other paths', () => {
+    expect(() => {
+      assertAdminOperationsRequireAdmin([
+        summary,
+        { method: 'get', path: '/api/administrators', access: 'public', status: 200 },
+      ]);
+    }).not.toThrow();
+  });
+
+  it('names every admin operation that is not restricted to ADMIN', () => {
+    expect(() => {
+      assertAdminOperationsRequireAdmin([
+        summary,
+        { ...summary, access: 'any' },
+        { method: 'get', path: '/api/admin', access: 'public', status: 200 },
+      ]);
+    }).toThrow(
+      "must have access 'ADMIN': GET /api/admin/appointments/summary (any), GET /api/admin (public)",
+    );
   });
 });
 
