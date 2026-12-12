@@ -50,7 +50,7 @@ fresh_idempotency_key="-config '$fresh_key_rule.description=Fresh Idempotency-Ke
 
 run_scan() {
   scan_status=0
-  dast_compose run --rm zap "$@" -J "$report_name" -I || scan_status=$?
+  dast_compose run --rm zap "$@" -J "$report_name" -x "$xml_report_name" -I || scan_status=$?
   dast_compose logs --no-color --no-log-prefix web >"$log_path"
   # 1 and 2 only mean ZAP found alerts; the risk gate below decides. 3 means the scan broke.
   if [ "$scan_status" -ge 3 ]; then
@@ -83,12 +83,13 @@ export DAST_REPORT_DIR
 chmod a+rwx "$DAST_REPORT_DIR"
 
 report_name="zap-$mode.json"
+xml_report_name="zap-$mode.xml"
 log_path="$report_arg/nginx-$mode.log"
 served_spec="$report_arg/openapi-served.json"
 scan_spec_name="openapi-$mode.json"
 scan_data="$report_arg/scan-data-$mode.json"
-rm -f "$report_arg/$report_name" "$log_path" "$served_spec" "$report_arg/$scan_spec_name" \
-  "$scan_data"
+rm -f "$report_arg/$report_name" "$report_arg/$xml_report_name" "$log_path" "$served_spec" \
+  "$report_arg/$scan_spec_name" "$scan_data"
 
 trap 'dast_compose --profile scan down -v' EXIT
 dast_compose up -d --build --wait

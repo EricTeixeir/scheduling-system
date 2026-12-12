@@ -105,6 +105,7 @@ jobs:
           name: zap-reports
           path: |
             reports/zap-*.json
+            reports/zap-*.xml
             reports/nginx-*.log
           if-no-files-found: warn
 
