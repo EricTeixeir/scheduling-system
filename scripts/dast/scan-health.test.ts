@@ -75,6 +75,66 @@ describe('checkScanHealth', () => {
     ]);
   });
 
+  it('lists each 5xx the scanner caused, with method, path and status', () => {
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'GET /api/admin/clients?q=%00 HTTP/1.1', 500),
+      logLine(SCANNER, 'GET /api/health HTTP/1.1', 503),
+    ].join('\n');
+    expect(checkScanHealth(log, SCANNER).problems).toEqual([
+      [
+        'the scanner got 2 server errors (5xx):',
+        '    1 × 500 GET /api/admin/clients',
+        '    1 × 503 GET /api/health',
+      ].join('\n'),
+    ]);
+  });
+
+  it('does not count 4xx, or 5xx sent to other clients, as server errors', () => {
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'POST /api/appointments HTTP/1.1', 400),
+      logLine(SCANNER, 'GET /api/missing HTTP/1.1', 404),
+      logLine(SCANNER, 'POST /api/appointments HTTP/1.1', 422),
+      logLine('127.0.0.1', 'GET /api/health/ready HTTP/1.1', 503),
+    ].join('\n');
+    expect(checkScanHealth(log, SCANNER).problems).toEqual([]);
+  });
+
+  it('groups the 5xx of one spec operation, most frequent first, keeping statuses apart', () => {
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'GET /api/health HTTP/1.1', 502),
+      logLine(SCANNER, 'POST /api/appointments/1/cancel HTTP/1.1', 500),
+      logLine(SCANNER, 'POST /api/appointments/2/cancel HTTP/1.1', 500),
+      logLine(SCANNER, 'POST /api/appointments/%27/cancel HTTP/1.1', 500),
+    ].join('\n');
+    expect(
+      checkScanHealth(log, SCANNER, { operations: parseSpecOperations(SPEC) }).problems,
+    ).toEqual([
+      [
+        'the scanner got 4 server errors (5xx):',
+        '    3 × 500 POST /api/appointments/{id}/cancel',
+        '    1 × 502 GET /api/health',
+      ].join('\n'),
+    ]);
+  });
+
+  it('without a matching operation, shows the raw path cut to 120 characters', () => {
+    const longPath = `/api/${'a'.repeat(200)}`;
+    const log = [
+      logLine(SCANNER, `GET ${longPath} HTTP/1.1`, 500),
+      logLine(SCANNER, 'garbage', 500),
+    ].join('\n');
+    expect(checkScanHealth(log, SCANNER).problems).toEqual([
+      [
+        'the scanner got 2 server errors (5xx):',
+        `    1 × 500 GET ${longPath.slice(0, 120)}…`,
+        '    1 × 500 (request line not parsed)',
+      ].join('\n'),
+    ]);
+  });
+
   it('names an operation in the spec the scanner never requested', () => {
     const spec = { paths: { ...SPEC.paths, '/api/fictitious/{id}': { delete: {} } } };
     expect(

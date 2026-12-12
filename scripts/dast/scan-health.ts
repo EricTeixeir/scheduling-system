@@ -35,6 +35,8 @@ const COMBINED_LINE = /^(\S+) \S+ \S+ \[[^\]]*\] "([^"]*)" (\d{3}) /;
 const REQUEST_LINE = /^([A-Z]+) (\S+) HTTP\/[\d.]+$/;
 const UNAUTHORIZED = 401;
 const TOO_MANY_REQUESTS = 429;
+const SERVER_ERROR = 500;
+const MAX_PATH_LENGTH = 120;
 
 function parseLine(line: string): LoggedRequest | undefined {
   const match = COMBINED_LINE.exec(line);
@@ -95,6 +97,40 @@ function listOperations(traffic: readonly OperationTraffic[]): string {
   return traffic.map(({ operation }) => describeOperation(operation)).join(', ');
 }
 
+function shortened(path: string): string {
+  return path.length > MAX_PATH_LENGTH ? `${path.slice(0, MAX_PATH_LENGTH)}…` : path;
+}
+
+function describeRequest(
+  { method, path }: LoggedRequest,
+  operations: readonly Operation[],
+): string {
+  if (method === undefined || path === undefined) return '(request line not parsed)';
+  const operation = operations.find(
+    (candidate) => candidate.method === method && matchesPath(candidate.path, path),
+  );
+  return describeOperation({ method, path: operation?.path ?? shortened(path) });
+}
+
+function serverErrorsProblem(
+  requests: readonly LoggedRequest[],
+  operations: readonly Operation[],
+): string | undefined {
+  const counts = new Map<string, number>();
+  for (const request of requests) {
+    if (request.status < SERVER_ERROR) continue;
+    const key = `${String(request.status)} ${describeRequest(request, operations)}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  if (counts.size === 0) return undefined;
+  const groups = [...counts].sort(([, a], [, b]) => b - a);
+  const total = groups.reduce((sum, [, count]) => sum + count, 0);
+  return [
+    `the scanner got ${String(total)} server errors (5xx):`,
+    ...groups.map(([key, count]) => `    ${String(count)} × ${key}`),
+  ].join('\n');
+}
+
 export function checkScanHealth(
   log: string,
   scannerIp: string,
@@ -116,6 +152,8 @@ export function checkScanHealth(
   if (rateLimited > 0) {
     problems.push(`the scanner got ${String(rateLimited)} responses 429 (rate limited)`);
   }
+  const serverErrors = serverErrorsProblem(requests, operations);
+  if (serverErrors !== undefined) problems.push(serverErrors);
   const traffic = operations.map((operation) => trafficOf(operation, requests));
   const unattacked = traffic.filter(({ requests: count }) => count === 0);
   if (unattacked.length > 0) {
