@@ -1,14 +1,17 @@
 import { isRecord, ReportError } from './report-gate';
+import { EXPECTS_SUCCESS } from './scan-examples';
 
 export interface Operation {
   readonly method: string;
   readonly path: string;
+  readonly expectsSuccess?: boolean;
 }
 
 export interface OperationTraffic {
   readonly operation: Operation;
   readonly requests: number;
   readonly withSession: number;
+  readonly successes: number;
 }
 
 export interface ScanHealth {
@@ -33,6 +36,8 @@ const HTTP_METHODS = new Set(['get', 'put', 'post', 'delete', 'patch', 'head', '
 // nginx's combined format; nginx escapes a quote inside the request line as \x22.
 const COMBINED_LINE = /^(\S+) \S+ \S+ \[[^\]]*\] "([^"]*)" (\d{3}) /;
 const REQUEST_LINE = /^([A-Z]+) (\S+) HTTP\/[\d.]+$/;
+const SUCCESS = 200;
+const REDIRECTION = 300;
 const UNAUTHORIZED = 401;
 const TOO_MANY_REQUESTS = 429;
 const SERVER_ERROR = 500;
@@ -50,15 +55,26 @@ function parseLine(line: string): LoggedRequest | undefined {
   };
 }
 
+function isMarkedToSucceed(operation: unknown): boolean {
+  return (
+    isRecord(operation) &&
+    Object.entries(operation).some(([key, value]) => key === EXPECTS_SUCCESS && value === true)
+  );
+}
+
 export function parseSpecOperations(spec: unknown): Operation[] {
   if (!isRecord(spec) || !isRecord(spec.paths)) {
     throw new ReportError('the OpenAPI document has no paths');
   }
   const operations = Object.entries(spec.paths).flatMap(([path, item]) =>
     isRecord(item)
-      ? Object.keys(item)
-          .filter((method) => HTTP_METHODS.has(method))
-          .map((method) => ({ method, path }))
+      ? Object.entries(item)
+          .filter(([method]) => HTTP_METHODS.has(method))
+          .map(([method, operation]) =>
+            isMarkedToSucceed(operation)
+              ? { method, path, expectsSuccess: true }
+              : { method, path },
+          )
       : [],
   );
   if (operations.length === 0) throw new ReportError('the OpenAPI document has no operations');
@@ -90,6 +106,7 @@ function trafficOf(operation: Operation, requests: readonly LoggedRequest[]): Op
     operation,
     requests: matching.length,
     withSession: matching.filter(({ status }) => status !== UNAUTHORIZED).length,
+    successes: matching.filter(({ status }) => status >= SUCCESS && status < REDIRECTION).length,
   };
 }
 
@@ -165,6 +182,14 @@ export function checkScanHealth(
   if (sessionless.length > 0) {
     problems.push(
       `operations that only got 401 (session lost or cookie not sent): ${listOperations(sessionless)}`,
+    );
+  }
+  const unreached = traffic.filter(
+    ({ operation, successes }) => operation.expectsSuccess === true && successes === 0,
+  );
+  if (unreached.length > 0) {
+    problems.push(
+      `operations whose valid example never got a 2xx (the attacks did not reach the database): ${listOperations(unreached)}`,
     );
   }
   return { scannerRequests: requests.length, traffic, problems };

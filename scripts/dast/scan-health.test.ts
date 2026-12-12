@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ReportError } from './report-gate';
+import { EXPECTS_SUCCESS } from './scan-examples';
 import { checkScanHealth, parseSpecOperations } from './scan-health';
 
 const SCANNER = '172.31.250.10';
@@ -31,6 +32,14 @@ describe('parseSpecOperations', () => {
     ]);
   });
 
+  it('keeps the mark of the operations whose examples are expected to succeed', () => {
+    const spec = { paths: { '/api/admin/blocks': { get: {}, post: { [EXPECTS_SUCCESS]: true } } } };
+    expect(parseSpecOperations(spec)).toEqual([
+      { method: 'get', path: '/api/admin/blocks' },
+      { method: 'post', path: '/api/admin/blocks', expectsSuccess: true },
+    ]);
+  });
+
   it('fails when the document has no operations', () => {
     expect(() => parseSpecOperations({ paths: {} })).toThrow(ReportError);
     expect(() => parseSpecOperations('not a spec')).toThrow(ReportError);
@@ -44,11 +53,17 @@ describe('checkScanHealth', () => {
     ).toEqual({
       scannerRequests: 2,
       traffic: [
-        { operation: { method: 'get', path: '/api/health' }, requests: 1, withSession: 1 },
+        {
+          operation: { method: 'get', path: '/api/health' },
+          requests: 1,
+          withSession: 1,
+          successes: 1,
+        },
         {
           operation: { method: 'post', path: '/api/appointments/{id}/cancel' },
           requests: 1,
           withSession: 0,
+          successes: 0,
         },
       ],
       problems: [],
@@ -132,6 +147,32 @@ describe('checkScanHealth', () => {
         `    1 × 500 GET ${longPath.slice(0, 120)}…`,
         '    1 × 500 (request line not parsed)',
       ].join('\n'),
+    ]);
+  });
+
+  it('names an operation expected to succeed that never got a 2xx', () => {
+    const blocks = { method: 'post', path: '/api/admin/blocks', expectsSuccess: true };
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'POST /api/admin/blocks HTTP/1.1', 422),
+      logLine(SCANNER, 'POST /api/admin/blocks HTTP/1.1', 409),
+    ].join('\n');
+    expect(checkScanHealth(log, SCANNER, { operations: [blocks] }).problems).toEqual([
+      'operations whose valid example never got a 2xx (the attacks did not reach the database): POST /api/admin/blocks',
+    ]);
+  });
+
+  it('accepts an operation expected to succeed once one request got a 2xx', () => {
+    const blocks = { method: 'post', path: '/api/admin/blocks', expectsSuccess: true };
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'POST /api/admin/blocks HTTP/1.1', 201),
+      logLine(SCANNER, 'POST /api/admin/blocks HTTP/1.1', 422),
+    ].join('\n');
+    const health = checkScanHealth(log, SCANNER, { operations: [blocks] });
+    expect(health.problems).toEqual([]);
+    expect(health.traffic).toEqual([
+      { operation: blocks, requests: 2, withSession: 2, successes: 1 },
     ]);
   });
 
