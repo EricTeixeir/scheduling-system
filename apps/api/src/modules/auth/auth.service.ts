@@ -38,6 +38,7 @@ export type RefreshOutcome =
 
 export interface LogoutCredentials {
   readonly refreshToken: string | undefined;
+  readonly accessToken?: string | undefined;
 }
 
 export interface AuthService {
@@ -108,6 +109,20 @@ export function createAuthService({
     if (rotatedRecently) return { status: 'RACE' };
     await refreshTokens.revokeFamily(stored.familyId, now);
     return { status: 'REUSED', userId: stored.userId, familyId: stored.familyId };
+  }
+
+  async function sessionOfRefreshToken(
+    refreshToken: string | undefined,
+  ): Promise<string | undefined> {
+    if (!isWellFormedRefreshToken(refreshToken)) return undefined;
+    return (await refreshTokens.findByHash(hashRefreshToken(refreshToken)))?.familyId;
+  }
+
+  async function sessionOfAccessToken(
+    accessToken: string | undefined,
+  ): Promise<string | undefined> {
+    if (accessToken === undefined) return undefined;
+    return (await accessTokens.verify(accessToken))?.sessionId;
   }
 
   async function clearFailedLogins(user: UserCredentials): Promise<void> {
@@ -187,10 +202,15 @@ export function createAuthService({
       };
     },
 
-    async logout({ refreshToken }) {
-      if (!isWellFormedRefreshToken(refreshToken)) return;
-      const stored = await refreshTokens.findByHash(hashRefreshToken(refreshToken));
-      if (stored !== undefined) await refreshTokens.revokeFamily(stored.familyId, clock.now());
+    async logout({ refreshToken, accessToken }) {
+      const sessionIds = new Set([
+        await sessionOfRefreshToken(refreshToken),
+        await sessionOfAccessToken(accessToken),
+      ]);
+      const now = clock.now();
+      for (const sessionId of sessionIds) {
+        if (sessionId !== undefined) await refreshTokens.revokeFamily(sessionId, now);
+      }
     },
 
     async authenticate(accessToken) {

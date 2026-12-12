@@ -411,6 +411,21 @@ describe('logout', () => {
     await service.logout({ refreshToken });
     await expect(service.logout({ refreshToken })).resolves.toBeUndefined();
   });
+
+  it('ends the session of the access token when no refresh token comes with it', async () => {
+    const { service } = setup();
+    const { accessToken, refreshToken } = await service.register(MARIA);
+    await service.logout({ refreshToken: undefined, accessToken });
+    expect(await service.authenticate(accessToken)).toBeUndefined();
+    expect(await service.refresh(refreshToken)).toEqual({ status: 'INVALID' });
+  });
+
+  it.each(['garbage', 'a.b.c'])('ignores the invalid access token %j', async (accessToken) => {
+    const { service } = setup();
+    const session = await service.register(MARIA);
+    await expect(service.logout({ refreshToken: undefined, accessToken })).resolves.toBeUndefined();
+    expect(await service.authenticate(session.accessToken)).toEqual(session.user);
+  });
 });
 
 describe('authenticate', () => {

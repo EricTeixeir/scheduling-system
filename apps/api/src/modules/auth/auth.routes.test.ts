@@ -374,6 +374,17 @@ describe('POST /api/auth/logout', () => {
     expect(expectProblem(response, 401).code).toBe('UNAUTHENTICATED');
   });
 
+  it('ends the session when only the access cookie comes', async () => {
+    const { app: server } = await start();
+    const cookies = sessionCookies(await register(server));
+    const accessOnly = { [ACCESS_TOKEN_COOKIE]: cookies.access_token };
+    const response = await post(server, '/api/auth/logout', { cookies: accessOnly });
+    expect(response.statusCode).toBe(204);
+    const me = await server.inject({ url: '/api/auth/me', cookies: accessOnly });
+    expect(expectProblem(me, 401).code).toBe('UNAUTHENTICATED');
+    expect((await post(server, '/api/auth/refresh', { cookies })).statusCode).toBe(401);
+  });
+
   it('answers 204 without any cookie', async () => {
     const { app: server } = await start();
     const response = await post(server, '/api/auth/logout');
