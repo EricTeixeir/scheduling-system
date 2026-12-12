@@ -20,9 +20,9 @@ function main([logPath, scannerIp, specPath, session]: string[]): boolean {
   });
   console.log(`Scanner requests seen by the web server: ${String(scannerRequests)}`);
   if (specPath) console.log(`Operations in the spec given to ZAP: ${String(operations.length)}`);
-  for (const { operation, requests, withSession } of traffic) {
+  for (const { operation, requests, withSession, successes } of traffic) {
     console.log(
-      `  ${operation.method.toUpperCase()} ${operation.path}: ${String(requests)} requests, ${String(withSession)} not 401`,
+      `  ${operation.method.toUpperCase()} ${operation.path}: ${String(requests)} requests, ${String(withSession)} not 401, ${String(successes)} 2xx`,
     );
   }
   for (const problem of problems) console.error(`Unhealthy scan: ${problem}`);

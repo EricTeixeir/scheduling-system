@@ -27,6 +27,16 @@ login_seed_account() {
     <"$repo_root/scripts/dast/login-seed-account.mjs"
 }
 
+read_scan_data() {
+  dast_compose run --rm --no-deps -T -e DAST_SESSION_COOKIE migrate node --input-type=module - "$1" \
+    <"$repo_root/scripts/dast/scan-data.mjs"
+}
+
+prepare_scan_spec() {
+  npx --no -- tsx "$repo_root/scripts/prepare-dast-spec.ts" \
+    "$served_spec" "$report_arg/$scan_spec_name" "$@"
+}
+
 # A fixed Idempotency-Key makes the API answer 422 IDEMPOTENCY_KEY_REUSED to every booking attack
 # after the first; a fresh UUID lets each one reach the insert. The replacer API cannot enable
 # token processing (extraprocessing), so the rule goes in as startup config.
@@ -57,8 +67,8 @@ check_scan() {
 
 case "$mode" in
   baseline | active) ;;
-  active-client) role="CLIENT" ;;
-  active-admin) role="ADMIN" ;;
+  active-client) role="CLIENT" scan_role="client" ;;
+  active-admin) role="ADMIN" scan_role="admin" ;;
   *) mode="" ;;
 esac
 if [ -z "$mode" ] || [ -z "$report_arg" ]; then
@@ -76,7 +86,9 @@ report_name="zap-$mode.json"
 log_path="$report_arg/nginx-$mode.log"
 served_spec="$report_arg/openapi-served.json"
 scan_spec_name="openapi-$mode.json"
-rm -f "$report_arg/$report_name" "$log_path" "$served_spec" "$report_arg/$scan_spec_name"
+scan_data="$report_arg/scan-data-$mode.json"
+rm -f "$report_arg/$report_name" "$log_path" "$served_spec" "$report_arg/$scan_spec_name" \
+  "$scan_data"
 
 trap 'dast_compose --profile scan down -v' EXIT
 dast_compose up -d --build --wait
@@ -88,15 +100,16 @@ case "$mode" in
     ;;
   active)
     save_served_spec
-    run_scan zap-api-scan.py -t "$target$spec_url_path" -f openapi
-    check_scan "$served_spec"
+    prepare_scan_spec anonymous
+    run_scan zap-api-scan.py -t "$scan_spec_name" -f openapi -O "$target"
+    check_scan "$report_arg/$scan_spec_name"
     ;;
   *)
     save_served_spec
-    npx --no -- tsx "$repo_root/scripts/prepare-dast-spec.ts" \
-      "$served_spec" "$report_arg/$scan_spec_name"
     DAST_SESSION_COOKIE="$(login_seed_account "$role")"
     export DAST_SESSION_COOKIE
+    read_scan_data "$role" >"$scan_data"
+    prepare_scan_spec "$scan_role" "$scan_data"
     run_scan zap-api-scan.py -t "$scan_spec_name" -f openapi -O "$target" \
       -z "$fresh_idempotency_key"
     check_scan "$report_arg/$scan_spec_name" session
