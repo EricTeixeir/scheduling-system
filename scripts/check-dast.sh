@@ -17,11 +17,28 @@ dast_compose() {
     -f "$repo_root/docker-compose.yml" -f "$repo_root/docker-compose.dast.yml" "$@"
 }
 
+save_served_spec() {
+  dast_compose exec -T web wget -qO- "http://127.0.0.1:8080$spec_url_path" >"$served_spec"
+}
+
+# The migrate service already holds the SEED_* accounts the stack was seeded with.
+login_seed_account() {
+  dast_compose run --rm --no-deps -T migrate node --input-type=module - "$1" \
+    <"$repo_root/scripts/dast/login-seed-account.mjs"
+}
+
+# A fixed Idempotency-Key makes the API answer 422 IDEMPOTENCY_KEY_REUSED to every booking attack
+# after the first; a fresh UUID lets each one reach the insert. The replacer API cannot enable
+# token processing (extraprocessing), so the rule goes in as startup config.
+fresh_key_rule="replacer.full_list(0)"
+fresh_idempotency_key="-config '$fresh_key_rule.description=Fresh Idempotency-Key'
+  -config $fresh_key_rule.enabled=true -config $fresh_key_rule.matchtype=REQ_HEADER_STR
+  -config $fresh_key_rule.regex=true -config '$fresh_key_rule.matchstr=Idempotency-Key: [^\r\n]*'
+  -config '$fresh_key_rule.replacement=Idempotency-Key: {{UUID}}'
+  -config $fresh_key_rule.extraprocessing=true -config $fresh_key_rule.method=POST
+  -config '$fresh_key_rule.url=$target/api/(admin/)?appointments'"
+
 run_scan() {
-  report_name="zap-$mode.json"
-  log_path="$report_arg/nginx-$mode.log"
-  spec_path="$report_arg/openapi-served.json"
-  rm -f "$report_arg/$report_name" "$log_path" "$spec_path"
   scan_status=0
   dast_compose run --rm zap "$@" -J "$report_name" -I || scan_status=$?
   dast_compose logs --no-color --no-log-prefix web >"$log_path"
@@ -30,12 +47,9 @@ run_scan() {
     echo "check-dast: the ZAP scan did not finish (exit $scan_status)." >&2
     exit 1
   fi
-  if [ "$mode" = "active" ]; then
-    dast_compose exec -T web wget -qO- "http://127.0.0.1:8080$spec_url_path" >"$spec_path"
-    set -- "$spec_path"
-  else
-    set --
-  fi
+}
+
+check_scan() {
   npx --no -- tsx "$repo_root/scripts/check-dast-health.ts" "$log_path" "$scanner_ip" "$@"
   npx --no -- tsx "$repo_root/scripts/check-dast-report.ts" \
     "$report_arg/$report_name" "$repo_root/scripts/dast/accepted-alerts.json" "$target"
@@ -43,10 +57,12 @@ run_scan() {
 
 case "$mode" in
   baseline | active) ;;
+  active-client) role="CLIENT" ;;
+  active-admin) role="ADMIN" ;;
   *) mode="" ;;
 esac
 if [ -z "$mode" ] || [ -z "$report_arg" ]; then
-  echo "usage: check-dast.sh baseline|active <report-dir>" >&2
+  echo "usage: check-dast.sh baseline|active|active-client|active-admin <report-dir>" >&2
   exit 2
 fi
 
@@ -56,11 +72,33 @@ export DAST_REPORT_DIR
 # ZAP runs as its own user inside the container and must be able to write the report.
 chmod a+rwx "$DAST_REPORT_DIR"
 
+report_name="zap-$mode.json"
+log_path="$report_arg/nginx-$mode.log"
+served_spec="$report_arg/openapi-served.json"
+scan_spec_name="openapi-$mode.json"
+rm -f "$report_arg/$report_name" "$log_path" "$served_spec" "$report_arg/$scan_spec_name"
+
 trap 'dast_compose --profile scan down -v' EXIT
 dast_compose up -d --build --wait
 
-if [ "$mode" = "baseline" ]; then
-  run_scan zap-baseline.py -t "$target" -j
-else
-  run_scan zap-api-scan.py -t "$target$spec_url_path" -f openapi
-fi
+case "$mode" in
+  baseline)
+    run_scan zap-baseline.py -t "$target" -j
+    check_scan
+    ;;
+  active)
+    save_served_spec
+    run_scan zap-api-scan.py -t "$target$spec_url_path" -f openapi
+    check_scan "$served_spec"
+    ;;
+  *)
+    save_served_spec
+    npx --no -- tsx "$repo_root/scripts/prepare-dast-spec.ts" \
+      "$served_spec" "$report_arg/$scan_spec_name"
+    DAST_SESSION_COOKIE="$(login_seed_account "$role")"
+    export DAST_SESSION_COOKIE
+    run_scan zap-api-scan.py -t "$scan_spec_name" -f openapi -O "$target" \
+      -z "$fresh_idempotency_key"
+    check_scan "$report_arg/$scan_spec_name" session
+    ;;
+esac

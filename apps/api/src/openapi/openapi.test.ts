@@ -1,4 +1,9 @@
-import { problemDetailsSchema } from '@scheduling/shared';
+import {
+  idParamsSchema,
+  localDateSchema,
+  problemDetailsSchema,
+  uuidSchema,
+} from '@scheduling/shared';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -11,6 +16,7 @@ import {
   assertAdminOperationsRequireAdmin,
   assertRoutesMatchOperations,
 } from './documented-routes';
+import { buildOpenApiDocument, openApiPath } from './openapi-document';
 
 const ANY_ID = '7d0f8a52-2f6b-4c2e-9a8e-3b1f5c6d7e8f';
 
@@ -82,6 +88,49 @@ describe(`GET ${OPENAPI_PATH}`, () => {
       Object.values(API_OPERATIONS).filter(({ access }) => access !== 'public').length,
     );
     expect(document.paths['/api/appointments/{id}/cancel']).toBeDefined();
+  });
+});
+
+describe('parameter examples', () => {
+  interface Parameter {
+    name: string;
+    in: string;
+    example?: unknown;
+    schema: { example?: unknown; enum?: unknown[] };
+  }
+  const document = buildOpenApiDocument() as unknown as {
+    paths: Record<string, Record<string, { parameters?: Parameter[] }>>;
+  };
+
+  function examplesOf(operation: ApiOperation, location: string): Record<string, unknown> {
+    const parameters = document.paths[openApiPath(operation.path)]?.[operation.method]?.parameters;
+    const examples = (parameters ?? [])
+      .filter((parameter) => parameter.in === location && parameter.schema.enum === undefined)
+      .map((parameter) => [parameter.name, parameter.example] as const);
+    expect(examples.filter(([, example]) => example === undefined)).toEqual([]);
+    return Object.fromEntries(examples);
+  }
+
+  it.each(Object.entries<ApiOperation>(API_OPERATIONS))(
+    '%s documents examples its own schemas accept',
+    (_name, operation) => {
+      if (operation.params) {
+        expect(operation.params.safeParse(examplesOf(operation, 'path')).error).toBeUndefined();
+      }
+      if (operation.query) {
+        expect(operation.query.safeParse(examplesOf(operation, 'query')).error).toBeUndefined();
+      }
+      if (operation.idempotencyKey) {
+        const { [IDEMPOTENCY_KEY_HEADER]: key } = examplesOf(operation, 'header');
+        expect(uuidSchema.safeParse(key).error).toBeUndefined();
+      }
+    },
+  );
+
+  it('leaves validation unchanged', () => {
+    expect(idParamsSchema.safeParse({ id: 'x' }).success).toBe(false);
+    expect(uuidSchema.safeParse('id').success).toBe(false);
+    expect(localDateSchema.safeParse('2027-02-30').success).toBe(false);
   });
 });
 

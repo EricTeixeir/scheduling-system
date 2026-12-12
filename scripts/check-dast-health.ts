@@ -7,16 +7,24 @@ function readText(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
-function main([logPath, scannerIp, specPath]: string[]): boolean {
-  if (!logPath || !scannerIp) {
-    throw new Error('usage: check-dast-health.ts <nginx.log> <scanner-ip> [openapi.json]');
+function main([logPath, scannerIp, specPath, session]: string[]): boolean {
+  if (!logPath || !scannerIp || (session !== undefined && session !== 'session')) {
+    throw new Error(
+      'usage: check-dast-health.ts <nginx.log> <scanner-ip> [openapi.json [session]]',
+    );
   }
-  const operations = specPath
-    ? parseSpecOperations(JSON.parse(readText(specPath)) as unknown)
-    : undefined;
-  const { scannerRequests, problems } = checkScanHealth(readText(logPath), scannerIp, operations);
+  const operations = specPath ? parseSpecOperations(JSON.parse(readText(specPath)) as unknown) : [];
+  const { scannerRequests, traffic, problems } = checkScanHealth(readText(logPath), scannerIp, {
+    operations,
+    requireSession: session === 'session',
+  });
   console.log(`Scanner requests seen by the web server: ${String(scannerRequests)}`);
-  if (operations) console.log(`Operations in the served spec: ${String(operations.length)}`);
+  if (specPath) console.log(`Operations in the spec given to ZAP: ${String(operations.length)}`);
+  for (const { operation, requests, withSession } of traffic) {
+    console.log(
+      `  ${operation.method.toUpperCase()} ${operation.path}: ${String(requests)} requests, ${String(withSession)} not 401`,
+    );
+  }
   for (const problem of problems) console.error(`Unhealthy scan: ${problem}`);
   return problems.length === 0;
 }

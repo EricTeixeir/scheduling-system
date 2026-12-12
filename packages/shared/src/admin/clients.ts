@@ -13,7 +13,8 @@ export const clientSearchQuerySchema = z.strictObject({
     .min(1, { error: 'Digite parte do nome ou do e-mail.' })
     .max(SEARCH_MAX_LENGTH, {
       error: `A busca deve ter no máximo ${String(SEARCH_MAX_LENGTH)} caracteres.`,
-    }),
+    })
+    .meta({ example: 'ana' }),
 });
 
 export const clientSummarySchema = z.object({

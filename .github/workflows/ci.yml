@@ -92,6 +92,12 @@ jobs:
       - name: Scan ativo pela spec OpenAPI
         if: ${{ !cancelled() }}
         run: sh scripts/check-dast.sh active reports
+      - name: Scan ativo com sessão de cliente
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-dast.sh active-client reports
+      - name: Scan ativo com sessão de admin
+        if: ${{ !cancelled() }}
+        run: sh scripts/check-dast.sh active-admin reports
       - name: Relatórios do ZAP
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -39,8 +39,18 @@ describe('parseSpecOperations', () => {
 
 describe('checkScanHealth', () => {
   it('passes when every operation got a request and nothing was rate limited', () => {
-    expect(checkScanHealth(ATTACKED_LOG, SCANNER, parseSpecOperations(SPEC))).toEqual({
+    expect(
+      checkScanHealth(ATTACKED_LOG, SCANNER, { operations: parseSpecOperations(SPEC) }),
+    ).toEqual({
       scannerRequests: 2,
+      traffic: [
+        { operation: { method: 'get', path: '/api/health' }, requests: 1, withSession: 1 },
+        {
+          operation: { method: 'post', path: '/api/appointments/{id}/cancel' },
+          requests: 1,
+          withSession: 0,
+        },
+      ],
       problems: [],
     });
   });
@@ -67,9 +77,9 @@ describe('checkScanHealth', () => {
 
   it('names an operation in the spec the scanner never requested', () => {
     const spec = { paths: { ...SPEC.paths, '/api/fictitious/{id}': { delete: {} } } };
-    expect(checkScanHealth(ATTACKED_LOG, SCANNER, parseSpecOperations(spec)).problems).toEqual([
-      'operations the scanner never requested: DELETE /api/fictitious/{id}',
-    ]);
+    expect(
+      checkScanHealth(ATTACKED_LOG, SCANNER, { operations: parseSpecOperations(spec) }).problems,
+    ).toEqual(['operations the scanner never requested: DELETE /api/fictitious/{id}']);
   });
 
   it('matches the method and every literal segment of the path', () => {
@@ -80,8 +90,31 @@ describe('checkScanHealth', () => {
       logLine(SCANNER, 'garbage', 400),
     ].join('\n');
     const cancel = [{ method: 'post', path: '/api/appointments/{id}/cancel' }];
-    expect(checkScanHealth(log, SCANNER, cancel).problems).toEqual([
+    expect(checkScanHealth(log, SCANNER, { operations: cancel }).problems).toEqual([
       'operations the scanner never requested: POST /api/appointments/{id}/cancel',
     ]);
+  });
+
+  it('with a required session, names the operations that only got 401', () => {
+    const log = [
+      ATTACKED_LOG,
+      logLine(SCANNER, 'POST /api/appointments/id/cancel HTTP/1.1', 401),
+    ].join('\n');
+    const health = checkScanHealth(log, SCANNER, {
+      operations: parseSpecOperations(SPEC),
+      requireSession: true,
+    });
+    expect(health.problems).toEqual([
+      'operations that only got 401 (session lost or cookie not sent): POST /api/appointments/{id}/cancel',
+    ]);
+  });
+
+  it('with a required session, accepts an operation with at least one response other than 401', () => {
+    const log = [ATTACKED_LOG, logLine(SCANNER, 'POST /api/appointments/id/cancel HTTP/1.1', 403)];
+    const health = checkScanHealth(log.join('\n'), SCANNER, {
+      operations: parseSpecOperations(SPEC),
+      requireSession: true,
+    });
+    expect(health.problems).toEqual([]);
   });
 });

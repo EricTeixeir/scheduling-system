@@ -23,7 +23,9 @@ export const paginationQuerySchema = z.strictObject({
       .int({ error: NOT_A_WHOLE_NUMBER })
       .min(1, { error: 'A página deve ser no mínimo 1.' })
       .max(MAX_PAGE, { error: `A página deve ser no máximo ${String(MAX_PAGE)}.` }),
-  ).default(1),
+  )
+    .default(1)
+    .meta({ example: 1 }),
   pageSize: wholeNumber(
     z
       .int({ error: NOT_A_WHOLE_NUMBER })
@@ -31,7 +33,9 @@ export const paginationQuerySchema = z.strictObject({
       .max(MAX_PAGE_SIZE, {
         error: `O tamanho da página deve ser no máximo ${String(MAX_PAGE_SIZE)}.`,
       }),
-  ).default(DEFAULT_PAGE_SIZE),
+  )
+    .default(DEFAULT_PAGE_SIZE)
+    .meta({ example: DEFAULT_PAGE_SIZE }),
 });
 
 export type PaginationQueryInput = z.input<typeof paginationQuerySchema>;
