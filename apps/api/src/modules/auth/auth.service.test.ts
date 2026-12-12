@@ -35,7 +35,7 @@ function createFakeHasher() {
 function setup() {
   const clock = createFakeClock('2026-10-05T12:00:00.000Z');
   const users = createInMemoryUserRepository();
-  const refreshTokens = createInMemoryRefreshTokenRepository();
+  const refreshTokens = createInMemoryRefreshTokenRepository(users);
   const passwordHasher = createFakeHasher();
   const accessTokens = createAccessTokens({
     secret: 'test-secret-with-at-least-32-characters!',
@@ -67,13 +67,15 @@ async function expectInvalidCredentials(promise: Promise<unknown>): Promise<void
 
 describe('register', () => {
   it('always creates a CLIENT with a hashed password and starts a session', async () => {
-    const { service, users, accessTokens } = setup();
+    const { service, users, refreshTokens, accessTokens } = setup();
     const session = await service.register(MARIA);
     expect(session.user).toMatchObject({ name: 'Maria Silva', email: MARIA.email, role: 'CLIENT' });
     expect(users.byEmail(MARIA.email)?.passwordHash).toBe(`hashed:${TEST_PASSWORD}`);
+    const family = await refreshTokens.findByHash(hashRefreshToken(session.refreshToken));
     expect(await accessTokens.verify(session.accessToken)).toEqual({
       userId: session.user.id,
       role: 'CLIENT',
+      sessionId: family?.familyId,
     });
   });
 
@@ -371,6 +373,15 @@ describe('refresh', () => {
     expect(await service.refresh(refreshToken)).toEqual({ status: 'INVALID' });
   });
 
+  it('keeps the access token bound to the same session across rotations', async () => {
+    const { service, accessTokens } = setup();
+    const first = await service.register(MARIA);
+    const second = rotated(await service.refresh(first.refreshToken));
+    const firstClaims = await accessTokens.verify(first.accessToken);
+    expect(firstClaims?.sessionId).toEqual(expect.any(String));
+    expect((await accessTokens.verify(second.accessToken))?.sessionId).toBe(firstClaims?.sessionId);
+  });
+
   it('signs the access token with the current role from storage', async () => {
     const { service, users, accessTokens } = setup();
     const { refreshToken, user } = await service.register(MARIA);
@@ -424,9 +435,55 @@ describe('authenticate', () => {
     expect(await service.authenticate(accessToken)).toBeUndefined();
   });
 
+  it('rejects the access token once logout revoked its session', async () => {
+    const { service } = setup();
+    const { accessToken, refreshToken } = await service.register(MARIA);
+    await service.logout(refreshToken);
+    expect(await service.authenticate(accessToken)).toBeUndefined();
+  });
+
+  it('rejects the access tokens of a session revoked for refresh token reuse', async () => {
+    const { service, clock } = setup();
+    const first = await service.register(MARIA);
+    const second = rotated(await service.refresh(first.refreshToken));
+    clock.advanceSeconds(REFRESH_REUSE_GRACE_SECONDS + 1);
+    expect((await service.refresh(first.refreshToken)).status).toBe('REUSED');
+    expect(await service.authenticate(first.accessToken)).toBeUndefined();
+    expect(await service.authenticate(second.accessToken)).toBeUndefined();
+  });
+
+  it('keeps the other sessions of the same user', async () => {
+    const { service } = setup();
+    const first = await service.register(MARIA);
+    const otherDevice = await service.login({ email: MARIA.email, password: TEST_PASSWORD });
+    await service.logout(first.refreshToken);
+    expect(await service.authenticate(otherDevice.accessToken)).toEqual(otherDevice.user);
+  });
+
+  it('rejects the access token from the moment its session expires', async () => {
+    const { service, refreshTokens, clock } = setup();
+    const { accessToken } = await service.register(MARIA);
+    const family = [...refreshTokens.families.values()][0];
+    if (family !== undefined) family.expiresAt = clock.now();
+    expect(await service.authenticate(accessToken)).toBeUndefined();
+  });
+
+  it('rejects a session id that belongs to another user', async () => {
+    const { service, accessTokens } = setup();
+    const maria = await service.register(MARIA);
+    const joao = await service.register({ ...MARIA, name: 'João', email: 'joao@example.com' });
+    const mariaSession = await accessTokens.verify(maria.accessToken);
+    const forged = await accessTokens.sign({
+      id: joao.user.id,
+      role: 'CLIENT',
+      sessionId: mariaSession?.sessionId ?? '',
+    });
+    expect(await service.authenticate(forged)).toBeUndefined();
+  });
+
   it('rejects an invalid token without a lookup', async () => {
-    const { service, users } = setup();
-    const lookup = vi.spyOn(users, 'findProfileById');
+    const { service, refreshTokens } = setup();
+    const lookup = vi.spyOn(refreshTokens, 'findActiveSessionUser');
     expect(await service.authenticate('garbage')).toBeUndefined();
     expect(lookup).not.toHaveBeenCalled();
   });

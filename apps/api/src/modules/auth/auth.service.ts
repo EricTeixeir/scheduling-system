@@ -76,12 +76,12 @@ export function createAuthService({
     const issuedAt = clock.now();
     const refreshExpiresAt = addMinutes(issuedAt, SESSION_LIFETIME_MINUTES);
     const refreshToken = generateRefreshToken();
-    await refreshTokens.createFamily({
+    const sessionId = await refreshTokens.createFamily({
       userId: user.id,
       expiresAt: refreshExpiresAt,
       tokenHash: hashRefreshToken(refreshToken),
     });
-    const accessToken = await accessTokens.sign(user);
+    const accessToken = await accessTokens.sign({ id: user.id, role: user.role, sessionId });
     return { user, accessToken, refreshToken, issuedAt, refreshExpiresAt };
   }
 
@@ -166,7 +166,11 @@ export function createAuthService({
         return refuseRevokedToken(current, now);
       }
 
-      const accessToken = await accessTokens.sign(user);
+      const accessToken = await accessTokens.sign({
+        id: user.id,
+        role: user.role,
+        sessionId: stored.familyId,
+      });
       return {
         status: 'ROTATED',
         session: {
@@ -188,7 +192,11 @@ export function createAuthService({
     async authenticate(accessToken) {
       const claims = await accessTokens.verify(accessToken);
       if (claims === undefined) return undefined;
-      return users.findProfileById(claims.userId);
+      return refreshTokens.findActiveSessionUser({
+        sessionId: claims.sessionId,
+        userId: claims.userId,
+        now: clock.now(),
+      });
     },
   };
 }

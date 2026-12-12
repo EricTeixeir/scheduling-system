@@ -1,13 +1,15 @@
 import type { PrismaClient } from '../../infra/db/generated/client.js';
 import type { RefreshTokenRepository } from './auth.ports';
+import { PROFILE } from './user.repository';
 
 export function createPrismaRefreshTokenRepository(prisma: PrismaClient): RefreshTokenRepository {
   return {
     async createFamily({ userId, expiresAt, tokenHash }) {
-      await prisma.refreshTokenFamily.create({
+      const family = await prisma.refreshTokenFamily.create({
         data: { userId, expiresAt, tokens: { create: { tokenHash } } },
         select: { id: true },
       });
+      return family.id;
     },
 
     async findByHash(tokenHash) {
@@ -56,6 +58,14 @@ export function createPrismaRefreshTokenRepository(prisma: PrismaClient): Refres
           data: { revokedAt: now },
         }),
       ]);
+    },
+
+    async findActiveSessionUser({ sessionId, userId, now }) {
+      const family = await prisma.refreshTokenFamily.findFirst({
+        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
+        select: { user: { select: PROFILE } },
+      });
+      return family?.user;
     },
   };
 }

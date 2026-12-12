@@ -97,7 +97,9 @@ export function createInMemoryUserRepository(): InMemoryUserRepository {
   };
 }
 
-export function createInMemoryRefreshTokenRepository(): InMemoryRefreshTokenRepository {
+export function createInMemoryRefreshTokenRepository(
+  users: InMemoryUserRepository,
+): InMemoryRefreshTokenRepository {
   const families = new Map<string, FamilyRow>();
   const tokens = new Map<string, TokenRow>();
 
@@ -113,7 +115,7 @@ export function createInMemoryRefreshTokenRepository(): InMemoryRefreshTokenRepo
       const id = randomUUID();
       families.set(id, { id, userId, expiresAt, revokedAt: null });
       addToken(id, tokenHash);
-      return Promise.resolve();
+      return Promise.resolve(id);
     },
     findByHash: (tokenHash) => {
       const token = [...tokens.values()].find((row) => row.tokenHash === tokenHash);
@@ -144,6 +146,15 @@ export function createInMemoryRefreshTokenRepository(): InMemoryRefreshTokenRepo
         if (token.familyId === familyId) token.revokedAt ??= now;
       }
       return Promise.resolve();
+    },
+    findActiveSessionUser: ({ sessionId, userId, now }) => {
+      const family = families.get(sessionId);
+      const active =
+        family !== undefined &&
+        family.userId === userId &&
+        family.revokedAt === null &&
+        family.expiresAt > now;
+      return active ? users.findProfileById(userId) : Promise.resolve(undefined);
     },
   };
 }
