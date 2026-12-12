@@ -36,11 +36,15 @@ export type RefreshOutcome =
   | { readonly status: 'RACE' }
   | { readonly status: 'REUSED'; readonly userId: string; readonly familyId: string };
 
+export interface LogoutCredentials {
+  readonly refreshToken: string | undefined;
+}
+
 export interface AuthService {
   register(input: RegisterOutput): Promise<Session>;
   login(input: LoginOutput): Promise<Session>;
   refresh(refreshToken: string | undefined): Promise<RefreshOutcome>;
-  logout(refreshToken: string | undefined): Promise<void>;
+  logout(credentials: LogoutCredentials): Promise<void>;
   authenticate(accessToken: string): Promise<UserProfile | undefined>;
 }
 
@@ -183,7 +187,7 @@ export function createAuthService({
       };
     },
 
-    async logout(refreshToken) {
+    async logout({ refreshToken }) {
       if (!isWellFormedRefreshToken(refreshToken)) return;
       const stored = await refreshTokens.findByHash(hashRefreshToken(refreshToken));
       if (stored !== undefined) await refreshTokens.revokeFamily(stored.familyId, clock.now());

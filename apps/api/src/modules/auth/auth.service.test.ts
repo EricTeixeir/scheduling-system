@@ -369,7 +369,7 @@ describe('refresh', () => {
   it('answers INVALID after logout, with no grace and no reuse report', async () => {
     const { service } = setup();
     const { refreshToken } = await service.register(MARIA);
-    await service.logout(refreshToken);
+    await service.logout({ refreshToken });
     expect(await service.refresh(refreshToken)).toEqual({ status: 'INVALID' });
   });
 
@@ -396,20 +396,20 @@ describe('logout', () => {
   it('revokes the family of the presented token', async () => {
     const { service, refreshTokens } = setup();
     const { refreshToken } = await service.register(MARIA);
-    await service.logout(refreshToken);
+    await service.logout({ refreshToken });
     expect([...refreshTokens.families.values()][0]?.revokedAt).not.toBeNull();
   });
 
   it.each([undefined, 'not-a-token', 'A'.repeat(43)])('is a no-op for %j', async (token) => {
     const { service } = setup();
-    await expect(service.logout(token)).resolves.toBeUndefined();
+    await expect(service.logout({ refreshToken: token })).resolves.toBeUndefined();
   });
 
   it('is idempotent', async () => {
     const { service } = setup();
     const { refreshToken } = await service.register(MARIA);
-    await service.logout(refreshToken);
-    await expect(service.logout(refreshToken)).resolves.toBeUndefined();
+    await service.logout({ refreshToken });
+    await expect(service.logout({ refreshToken })).resolves.toBeUndefined();
   });
 });
 
@@ -438,7 +438,7 @@ describe('authenticate', () => {
   it('rejects the access token once logout revoked its session', async () => {
     const { service } = setup();
     const { accessToken, refreshToken } = await service.register(MARIA);
-    await service.logout(refreshToken);
+    await service.logout({ refreshToken });
     expect(await service.authenticate(accessToken)).toBeUndefined();
   });
 
@@ -456,7 +456,7 @@ describe('authenticate', () => {
     const { service } = setup();
     const first = await service.register(MARIA);
     const otherDevice = await service.login({ email: MARIA.email, password: TEST_PASSWORD });
-    await service.logout(first.refreshToken);
+    await service.logout({ refreshToken: first.refreshToken });
     expect(await service.authenticate(otherDevice.accessToken)).toEqual(otherDevice.user);
   });
 

@@ -111,7 +111,7 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = (app, { service
   );
 
   app.post('/logout', { preHandler: guards.forAccess(logout.access) }, async (request, reply) => {
-    await service.logout(readRefreshTokenCookie(request));
+    await service.logout({ refreshToken: readRefreshTokenCookie(request) });
     clearSessionCookies(reply);
     return reply.code(logout.status).send();
   });
