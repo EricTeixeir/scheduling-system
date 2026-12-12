@@ -1,13 +1,14 @@
 import { z } from 'zod';
 
+import { textWithoutNul } from '../common/text-without-nul';
+
 import { SEARCH_MAX_LENGTH } from '../appointments/appointments-query';
 import { uuidSchema } from '../common/uuid';
 
 export const CLIENT_SEARCH_LIMIT = 10;
 
 export const clientSearchQuerySchema = z.strictObject({
-  q: z
-    .string({ error: 'A busca deve ser um texto.' })
+  q: textWithoutNul('A busca deve ser um texto.')
     .trim()
     .min(1, { error: 'Digite parte do nome ou do e-mail.' })
     .max(SEARCH_MAX_LENGTH, {

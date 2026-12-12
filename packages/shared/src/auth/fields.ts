@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { textWithoutNul } from '../common/text-without-nul';
+
 export const EMAIL_MAX_LENGTH = 254;
 export const NAME_MAX_LENGTH = 100;
 export const PASSWORD_MIN_LENGTH = 8;
@@ -26,8 +28,7 @@ export const passwordSchema = z
     error: `A senha deve ter no máximo ${String(PASSWORD_MAX_LENGTH)} caracteres.`,
   });
 
-export const nameSchema = z
-  .string({ error: 'Informe o nome.' })
+export const nameSchema = textWithoutNul('Informe o nome.')
   .trim()
   .min(1, { error: 'Informe o nome.' })
   .max(NAME_MAX_LENGTH, {

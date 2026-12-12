@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { textWithoutNul } from '../common/text-without-nul';
+
 import { APPOINTMENT_STATUSES } from '../appointment-status';
 import { localDateSchema } from '../common/local-date';
 import { paginationQuerySchema } from '../common/pagination';
@@ -11,8 +13,7 @@ const adminFiltersSchema = paginationQuerySchema
     status: z.enum(APPOINTMENT_STATUSES, { error: 'Status inválido.' }).optional(),
     from: localDateSchema.optional(),
     to: localDateSchema.optional(),
-    q: z
-      .string({ error: 'A busca deve ser um texto.' })
+    q: textWithoutNul('A busca deve ser um texto.')
       .trim()
       .max(SEARCH_MAX_LENGTH, {
         error: `A busca deve ter no máximo ${String(SEARCH_MAX_LENGTH)} caracteres.`,

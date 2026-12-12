@@ -131,6 +131,7 @@ describe('GET /api/admin/appointments', () => {
 
   it.each([
     `?q=${'a'.repeat(101)}`,
+    '?q=a%00b',
     '?from=2026-10-08&to=2026-10-07',
     '?status=PENDING',
     '?scope=past',
@@ -237,7 +238,7 @@ describe('GET /api/admin/clients', () => {
     expect(items.map((client) => client.name)).toEqual(names);
   });
 
-  it.each(['', '?q=%20', `?q=${'a'.repeat(101)}`, '?q=a&role=ADMIN'])(
+  it.each(['', '?q=%20', `?q=${'a'.repeat(101)}`, '?q=a%00b', '?q=a&role=ADMIN'])(
     'refuses the query "%s" with 422',
     async (query) => {
       expect(expectProblem(await search(query), 422).code).toBe('VALIDATION_FAILED');
