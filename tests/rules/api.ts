@@ -28,6 +28,7 @@ export interface RequestInit {
 
 export interface Client {
   request(method: string, path: string, init?: RequestInit): Promise<Reply>;
+  cookie(name: string): string | undefined;
 }
 
 function parseJson(text: string): unknown {
@@ -93,6 +94,7 @@ export function createClient(): Client {
       const text = await response.text();
       return { status: response.status, text, body: parseJson(text) };
     },
+    cookie: (name) => cookies.get(name),
   };
 }
 

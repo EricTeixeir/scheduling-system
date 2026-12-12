@@ -13,6 +13,7 @@ import { minuteOfDay } from '../../apps/api/src/domain/availability/weekly-hours
 import { addMinutes } from '../../apps/api/src/domain/time/instant';
 import { localDateOf, weekdayOf, zonedInstant } from '../../apps/api/src/domain/time/local-date';
 import { problemTitle } from '../../apps/api/src/errors/problem-titles';
+import { ACCESS_TOKEN_COOKIE } from '../../apps/api/src/modules/auth/auth-cookies';
 import {
   appointmentIdOf,
   book,
@@ -200,6 +201,63 @@ async function checkInvalid({ racer, client }: Actors): Promise<Outcome> {
   };
 }
 
+function withOnlyAccessToken(session: Client): Client {
+  const accessToken = session.cookie(ACCESS_TOKEN_COOKIE);
+  if (accessToken === undefined) throw new Error('the session has no access token cookie');
+  const replay = createClient();
+  return {
+    request: (method, path, init = {}) =>
+      replay.request(method, path, {
+        ...init,
+        headers: { ...init.headers, Cookie: `${ACCESS_TOKEN_COOKIE}=${accessToken}` },
+      }),
+    cookie: (name) => replay.cookie(name),
+  };
+}
+
+async function expectSessionEndsOnLogout(
+  failures: string[],
+  label: string,
+  logOut: (session: Client) => Promise<Reply>,
+): Promise<boolean> {
+  const session = await registerClient();
+  const oldAccessToken = withOnlyAccessToken(session);
+  if (
+    !expectReply(
+      failures,
+      `${label}: before`,
+      await oldAccessToken.request('GET', '/api/auth/me'),
+      200,
+    )
+  ) {
+    return false;
+  }
+  expectReply(failures, `${label}: logout`, await logOut(session), 204);
+  return expectReply(
+    failures,
+    `${label}: old access token after logout`,
+    await oldAccessToken.request('GET', '/api/auth/me'),
+    401,
+    'UNAUTHENTICATED',
+  );
+}
+
+async function checkLogout(): Promise<Outcome> {
+  const failures: string[] = [];
+  const cases: [string, (session: Client) => Promise<Reply>][] = [
+    ['logout com os dois cookies', (session) => session.request('POST', '/api/auth/logout')],
+    [
+      'logout só com o access token',
+      (session) => withOnlyAccessToken(session).request('POST', '/api/auth/logout'),
+    ],
+  ];
+  let ended = 0;
+  for (const [label, logOut] of cases) {
+    if (await expectSessionEndsOnLogout(failures, label, logOut)) ended++;
+  }
+  return { summary: `${String(ended)}/${String(cases.length)} sessões encerradas`, failures };
+}
+
 async function checkPersistence({ client }: Actors): Promise<Outcome> {
   const failures: string[] = [];
   const created = await book(client, await freeSlot(client));
@@ -223,6 +281,7 @@ export const RULES: readonly Rule[] = [
   { key: 'conflict', title: 'Conflito de horários', check: checkConflict },
   { key: 'past', title: 'Datas e horas passadas', check: checkPast },
   { key: 'invalid', title: 'Operações inválidas', check: checkInvalid },
+  { key: 'logout', title: 'Sessão encerrada no logout', check: checkLogout },
   // Last: restarting the API resets its in-memory rate limits, leaving a fresh budget for the next run.
   { key: 'persist', title: 'Persistência', check: checkPersistence },
 ];
