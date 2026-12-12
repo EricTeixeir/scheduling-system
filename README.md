@@ -131,6 +131,8 @@ Datas são gravadas em `timestamptz` (UTC); o fuso do negócio é usado para mon
 
 **Cookie httpOnly em vez de localStorage.** Token em `localStorage` fica legível por qualquer script injetado (XSS). Aqui o access token (JWT HS256, 30 min) e o refresh token vão em cookies `HttpOnly; Secure; SameSite=Strict`, com o refresh restrito ao path `/api/auth`. O refresh é rotacionado a cada uso; reutilizar um token já rotacionado revoga toda a família de sessões. Como cookie viaja sozinho, há defesa de CSRF (abaixo).
 
+**Logout encerra a sessão na hora.** Um JWT sozinho continuaria valendo até expirar, mesmo depois do logout. Por isso o access token leva o id da sessão (a família do refresh, claim `sid`), e cada requisição autenticada confere, na mesma consulta que carrega o usuário, que essa sessão ainda está ativa. O logout revoga a sessão pelo cookie de refresh ou pelo access token, o que vier; a revogação por reuso de refresh derruba também os access tokens daquela sessão. As outras sessões do mesmo usuário (outros navegadores) continuam valendo. Ver OWASP ASVS 5.0 V7.4.1.
+
 **Contrato Zod compartilhado (`packages/shared`).** Os mesmos schemas validam a entrada na API e os formulários no front, e os tipos TypeScript saem deles. Uma mudança de contrato quebra a compilação dos dois lados em vez de quebrar em produção. Os objetos de entrada são `strictObject`: campo extra é rejeitado.
 
 **Status sem etapa de aprovação.** O desafio deixa os status a critério do candidato. Como a disponibilidade já é controlada pelo expediente e pelos bloqueios do admin, o agendamento nasce confirmado e o admin registra o desfecho (concluído/não compareceu), o que mantém a máquina de estados pequena.
