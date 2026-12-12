@@ -61,11 +61,16 @@ export function createPrismaRefreshTokenRepository(prisma: PrismaClient): Refres
     },
 
     async findActiveSessionUser({ sessionId, userId, now }) {
-      const family = await prisma.refreshTokenFamily.findFirst({
-        where: { id: sessionId, userId, revokedAt: null, expiresAt: { gt: now } },
-        select: { user: { select: PROFILE } },
+      const user = await prisma.user.findFirst({
+        where: {
+          id: userId,
+          refreshTokenFamilies: {
+            some: { id: sessionId, revokedAt: null, expiresAt: { gt: now } },
+          },
+        },
+        select: PROFILE,
       });
-      return family?.user;
+      return user ?? undefined;
     },
   };
 }
