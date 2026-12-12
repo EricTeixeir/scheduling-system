@@ -48,13 +48,20 @@ export interface RefreshTokenRotation {
   readonly now: Date;
 }
 
+export interface ActiveSessionQuery {
+  readonly sessionId: string;
+  readonly userId: string;
+  readonly now: Date;
+}
+
 export interface RefreshTokenRepository {
-  createFamily(family: NewRefreshTokenFamily): Promise<void>;
+  createFamily(family: NewRefreshTokenFamily): Promise<string>;
   findByHash(tokenHash: string): Promise<StoredRefreshToken | undefined>;
   // Must revoke conditionally (only while still active) and atomically with storing the
   // successor: of two concurrent rotations of one token exactly one resolves true.
   rotateIfActive(rotation: RefreshTokenRotation): Promise<boolean>;
   revokeFamily(familyId: string, now: Date): Promise<void>;
+  findActiveSessionUser(query: ActiveSessionQuery): Promise<UserProfile | undefined>;
 }
 
 export interface PasswordHasher {
@@ -65,9 +72,14 @@ export interface PasswordHasher {
 export interface AccessTokenClaims {
   readonly userId: string;
   readonly role: Role;
+  readonly sessionId: string;
+}
+
+export interface AccessTokenSubject extends Pick<UserProfile, 'id' | 'role'> {
+  readonly sessionId: string;
 }
 
 export interface AccessTokens {
-  sign(user: Pick<UserProfile, 'id' | 'role'>): Promise<string>;
+  sign(subject: AccessTokenSubject): Promise<string>;
   verify(token: string): Promise<AccessTokenClaims | undefined>;
 }

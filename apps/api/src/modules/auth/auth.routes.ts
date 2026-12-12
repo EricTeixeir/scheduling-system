@@ -5,7 +5,12 @@ import { RateLimitedError, UnauthenticatedError } from '../../errors/app-errors'
 import { currentUser, type AuthGuards } from '../../http/auth-guards';
 import { parseInput } from '../../http/parse-input';
 import { API_OPERATIONS } from '../../openapi/api-operations';
-import { clearSessionCookies, readRefreshTokenCookie, setSessionCookies } from './auth-cookies';
+import {
+  clearSessionCookies,
+  readAccessTokenCookie,
+  readRefreshTokenCookie,
+  setSessionCookies,
+} from './auth-cookies';
 import type { AuthService } from './auth.service';
 
 export const LOGIN_ATTEMPTS_PER_EMAIL_PER_MINUTE = 5;
@@ -111,7 +116,10 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = (app, { service
   );
 
   app.post('/logout', { preHandler: guards.forAccess(logout.access) }, async (request, reply) => {
-    await service.logout(readRefreshTokenCookie(request));
+    await service.logout({
+      refreshToken: readRefreshTokenCookie(request),
+      accessToken: readAccessTokenCookie(request),
+    });
     clearSessionCookies(reply);
     return reply.code(logout.status).send();
   });

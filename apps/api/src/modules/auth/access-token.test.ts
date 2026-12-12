@@ -5,7 +5,12 @@ import { createFakeClock } from '../../test/fake-clock';
 import { ACCESS_TOKEN_TTL_SECONDS, createAccessTokens } from './access-token';
 
 const SECRET = 'test-secret-with-at-least-32-characters!';
-const USER = { id: '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c', role: 'CLIENT' } as const;
+const SESSION_ID = '8a1c2d3e-4f50-4a6b-9c7d-0e1f2a3b4c5d';
+const USER = {
+  id: '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c',
+  role: 'CLIENT',
+  sessionId: SESSION_ID,
+} as const;
 
 function setup() {
   const clock = createFakeClock('2026-10-05T12:00:00.000Z');
@@ -13,12 +18,12 @@ function setup() {
 }
 
 describe('createAccessTokens', () => {
-  it('signs HS256 with sub, role, iat and a 30-minute exp', async () => {
+  it('signs HS256 with sub, role, sid, iat and a 30-minute exp', async () => {
     const { tokens } = setup();
     const token = await tokens.sign(USER);
     expect(decodeProtectedHeader(token)).toEqual({ alg: 'HS256', typ: 'JWT' });
     const claims = decodeJwt(token);
-    expect(claims).toMatchObject({ sub: USER.id, role: 'CLIENT' });
+    expect(claims).toMatchObject({ sub: USER.id, role: 'CLIENT', sid: SESSION_ID });
     expect(ACCESS_TOKEN_TTL_SECONDS).toBe(1800);
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(1800);
   });
@@ -28,6 +33,7 @@ describe('createAccessTokens', () => {
     expect(await tokens.verify(await tokens.sign(USER))).toEqual({
       userId: USER.id,
       role: 'CLIENT',
+      sessionId: SESSION_ID,
     });
   });
 
@@ -77,14 +83,19 @@ describe('createAccessTokens', () => {
     expect(await tokens.verify(hs512)).toBeUndefined();
   });
 
-  it.each<[string, { sub: string; role?: string }]>([
-    ['a non-uuid subject', { sub: 'admin', role: 'CLIENT' }],
-    ['an unknown role', { sub: USER.id, role: 'ROOT' }],
-    ['a missing role', { sub: USER.id }],
+  it.each<[string, { sub: string; role?: string; sid?: string }]>([
+    ['a non-uuid subject', { sub: 'admin', role: 'CLIENT', sid: SESSION_ID }],
+    ['an unknown role', { sub: USER.id, role: 'ROOT', sid: SESSION_ID }],
+    ['a missing role', { sub: USER.id, sid: SESSION_ID }],
+    [
+      'a missing session id (token issued before sessions were bound)',
+      { sub: USER.id, role: 'CLIENT' },
+    ],
+    ['a non-uuid session id', { sub: USER.id, role: 'CLIENT', sid: 'session-1' }],
   ])('rejects %s', async (_label, claims) => {
     const { tokens } = setup();
     const issuedAt = Math.floor(Date.parse('2026-10-05T12:00:00.000Z') / 1000);
-    const token = await new SignJWT({ role: claims.role })
+    const token = await new SignJWT({ role: claims.role, sid: claims.sid })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(claims.sub)
       .setIssuedAt(issuedAt)

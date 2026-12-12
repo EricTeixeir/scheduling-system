@@ -36,11 +36,16 @@ export type RefreshOutcome =
   | { readonly status: 'RACE' }
   | { readonly status: 'REUSED'; readonly userId: string; readonly familyId: string };
 
+export interface LogoutCredentials {
+  readonly refreshToken: string | undefined;
+  readonly accessToken?: string | undefined;
+}
+
 export interface AuthService {
   register(input: RegisterOutput): Promise<Session>;
   login(input: LoginOutput): Promise<Session>;
   refresh(refreshToken: string | undefined): Promise<RefreshOutcome>;
-  logout(refreshToken: string | undefined): Promise<void>;
+  logout(credentials: LogoutCredentials): Promise<void>;
   authenticate(accessToken: string): Promise<UserProfile | undefined>;
 }
 
@@ -76,12 +81,12 @@ export function createAuthService({
     const issuedAt = clock.now();
     const refreshExpiresAt = addMinutes(issuedAt, SESSION_LIFETIME_MINUTES);
     const refreshToken = generateRefreshToken();
-    await refreshTokens.createFamily({
+    const sessionId = await refreshTokens.createFamily({
       userId: user.id,
       expiresAt: refreshExpiresAt,
       tokenHash: hashRefreshToken(refreshToken),
     });
-    const accessToken = await accessTokens.sign(user);
+    const accessToken = await accessTokens.sign({ id: user.id, role: user.role, sessionId });
     return { user, accessToken, refreshToken, issuedAt, refreshExpiresAt };
   }
 
@@ -104,6 +109,20 @@ export function createAuthService({
     if (rotatedRecently) return { status: 'RACE' };
     await refreshTokens.revokeFamily(stored.familyId, now);
     return { status: 'REUSED', userId: stored.userId, familyId: stored.familyId };
+  }
+
+  async function sessionOfRefreshToken(
+    refreshToken: string | undefined,
+  ): Promise<string | undefined> {
+    if (!isWellFormedRefreshToken(refreshToken)) return undefined;
+    return (await refreshTokens.findByHash(hashRefreshToken(refreshToken)))?.familyId;
+  }
+
+  async function sessionOfAccessToken(
+    accessToken: string | undefined,
+  ): Promise<string | undefined> {
+    if (accessToken === undefined) return undefined;
+    return (await accessTokens.verify(accessToken))?.sessionId;
   }
 
   async function clearFailedLogins(user: UserCredentials): Promise<void> {
@@ -166,7 +185,11 @@ export function createAuthService({
         return refuseRevokedToken(current, now);
       }
 
-      const accessToken = await accessTokens.sign(user);
+      const accessToken = await accessTokens.sign({
+        id: user.id,
+        role: user.role,
+        sessionId: stored.familyId,
+      });
       return {
         status: 'ROTATED',
         session: {
@@ -179,16 +202,25 @@ export function createAuthService({
       };
     },
 
-    async logout(refreshToken) {
-      if (!isWellFormedRefreshToken(refreshToken)) return;
-      const stored = await refreshTokens.findByHash(hashRefreshToken(refreshToken));
-      if (stored !== undefined) await refreshTokens.revokeFamily(stored.familyId, clock.now());
+    async logout({ refreshToken, accessToken }) {
+      const sessionIds = new Set([
+        await sessionOfRefreshToken(refreshToken),
+        await sessionOfAccessToken(accessToken),
+      ]);
+      const now = clock.now();
+      for (const sessionId of sessionIds) {
+        if (sessionId !== undefined) await refreshTokens.revokeFamily(sessionId, now);
+      }
     },
 
     async authenticate(accessToken) {
       const claims = await accessTokens.verify(accessToken);
       if (claims === undefined) return undefined;
-      return users.findProfileById(claims.userId);
+      return refreshTokens.findActiveSessionUser({
+        sessionId: claims.sessionId,
+        userId: claims.userId,
+        now: clock.now(),
+      });
     },
   };
 }

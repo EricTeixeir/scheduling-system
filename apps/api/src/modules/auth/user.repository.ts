@@ -2,7 +2,7 @@ import type { PrismaClient } from '../../infra/db/generated/client.js';
 import { isUniqueViolation, mapPrismaError } from '../../infra/db/prisma-errors';
 import type { UserRepository } from './auth.ports';
 
-const PROFILE = { id: true, name: true, email: true, role: true } as const;
+export const PROFILE = { id: true, name: true, email: true, role: true } as const;
 
 export function createPrismaUserRepository(prisma: PrismaClient): UserRepository {
   return {

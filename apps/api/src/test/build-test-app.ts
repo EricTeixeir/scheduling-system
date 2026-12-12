@@ -66,7 +66,7 @@ export function buildTestApp({
     clock: clock ?? createFakeClock(),
     passwordHasher: passwordHasher ?? cheapestArgon2idHasher,
     users: userRepository,
-    refreshTokens: refreshTokens ?? createInMemoryRefreshTokenRepository(),
+    refreshTokens: refreshTokens ?? createInMemoryRefreshTokenRepository(userRepository),
     availability: store.availability,
     appointments: store.repository,
     adminAppointments: admin.adminAppointments,

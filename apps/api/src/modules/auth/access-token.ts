@@ -12,6 +12,7 @@ const ALGORITHM = 'HS256';
 const claimsSchema = z.object({
   sub: uuidSchema,
   role: z.enum(ROLES),
+  sid: uuidSchema,
 });
 
 export interface AccessTokenOptions {
@@ -27,9 +28,9 @@ export function createAccessTokens({ secret, clock }: AccessTokenOptions): Acces
   const key = new TextEncoder().encode(secret);
 
   return {
-    sign({ id, role }) {
+    sign({ id, role, sessionId }) {
       const issuedAt = epochSeconds(clock.now());
-      return new SignJWT({ role })
+      return new SignJWT({ role, sid: sessionId })
         .setProtectedHeader({ alg: ALGORITHM, typ: 'JWT' })
         .setSubject(id)
         .setIssuedAt(issuedAt)
@@ -46,7 +47,9 @@ export function createAccessTokens({ secret, clock }: AccessTokenOptions): Acces
           requiredClaims: ['sub', 'exp', 'iat'],
         });
         const claims = claimsSchema.safeParse(payload);
-        return claims.success ? { userId: claims.data.sub, role: claims.data.role } : undefined;
+        if (!claims.success) return undefined;
+        const { sub, role, sid } = claims.data;
+        return { userId: sub, role, sessionId: sid };
       } catch (error) {
         if (error instanceof errors.JOSEError) return undefined;
         throw error;
