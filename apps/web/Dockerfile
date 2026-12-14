@@ -13,7 +13,7 @@ COPY packages/shared packages/shared
 COPY apps/web apps/web
 RUN npm run build --workspace @scheduling/web
 
-FROM nginxinc/nginx-unprivileged:1.30.5-alpine3.24 AS runtime
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24 AS runtime
 USER root
 RUN rm -f /etc/nginx/conf.d/default.conf
 USER nginx
