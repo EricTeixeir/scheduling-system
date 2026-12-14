@@ -129,6 +129,14 @@ const envSchema = z.object({
 
 type ParsedEnv = z.output<typeof envSchema>;
 
+const seedEnvSchema = envSchema.pick({
+  NODE_ENV: true,
+  DATABASE_URL: true,
+  BUSINESS_TIMEZONE: true,
+});
+
+export type SeedConfig = Pick<Config, 'nodeEnv' | 'databaseUrl' | 'businessTimezone'>;
+
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
@@ -198,5 +206,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     bodyLimitBytes: parsed.BODY_LIMIT_BYTES,
     rateLimitMax: parsed.RATE_LIMIT_MAX,
     rateLimitAllowlist: Object.freeze(parsed.RATE_LIMIT_ALLOWLIST),
+  });
+}
+
+export function loadSeedConfig(env: NodeJS.ProcessEnv): SeedConfig {
+  const parsed = parseOwnVariables(seedEnvSchema, env);
+  refuseDevSecretsInProduction(parsed.NODE_ENV, devDatabasePasswordInUse(parsed.DATABASE_URL));
+  return Object.freeze({
+    nodeEnv: parsed.NODE_ENV,
+    databaseUrl: parsed.DATABASE_URL,
+    businessTimezone: parsed.BUSINESS_TIMEZONE,
   });
 }

@@ -5,14 +5,23 @@ import {
   DEFAULT_HORIZON_DAYS,
   DEFAULT_MIN_LEAD_MINUTES,
 } from '../domain/appointment/booking-policy';
-import { ConfigError, DEV_DATABASE_PASSWORD, DEV_JWT_SECRET, loadConfig } from './env';
+import {
+  ConfigError,
+  DEV_DATABASE_PASSWORD,
+  DEV_JWT_SECRET,
+  loadConfig,
+  loadSeedConfig,
+} from './env';
 
 const DATABASE_URL = 'postgresql://scheduling:s3cret@db:5432/scheduling';
 const REAL_SECRET = 'a-real-production-secret-with-enough-length';
 
-function configError(env: NodeJS.ProcessEnv): string {
+function configError(
+  env: NodeJS.ProcessEnv,
+  load: (env: NodeJS.ProcessEnv) => unknown = loadConfig,
+): string {
   try {
-    loadConfig(env);
+    load(env);
   } catch (error) {
     expect(error).toBeInstanceOf(ConfigError);
     return (error as ConfigError).message;
@@ -164,6 +173,57 @@ describe('loadConfig', () => {
 
     it('requires JWT_SECRET instead of falling back to the development one', () => {
       expect(configError({ ...production, DATABASE_URL })).toContain('JWT_SECRET (not set)');
+    });
+  });
+});
+
+describe('loadSeedConfig', () => {
+  const production = { NODE_ENV: 'production' };
+
+  it('runs in production without JWT_SECRET, which the seeds never use', () => {
+    expect(loadSeedConfig({ ...production, DATABASE_URL })).toEqual({
+      nodeEnv: 'production',
+      databaseUrl: DATABASE_URL,
+      businessTimezone: 'America/Sao_Paulo',
+    });
+  });
+
+  it('refuses the development database password in production without printing it', () => {
+    const message = configError(
+      {
+        ...production,
+        DATABASE_URL: `postgresql://scheduling:${DEV_DATABASE_PASSWORD}@db:5432/scheduling`,
+      },
+      loadSeedConfig,
+    );
+    expect(message).toContain('Refusing to start in production');
+    expect(message).toContain('DATABASE_URL (password)');
+    expect(message).not.toContain('JWT_SECRET');
+    expect(message).not.toContain(DEV_DATABASE_PASSWORD);
+  });
+
+  it('validates DATABASE_URL and BUSINESS_TIMEZONE like the API does', () => {
+    expect(configError({}, loadSeedConfig)).toContain('DATABASE_URL');
+    const message = configError(
+      { DATABASE_URL: 'mysql://db/scheduling', BUSINESS_TIMEZONE: '+03:00' },
+      loadSeedConfig,
+    );
+    expect(message).toContain('DATABASE_URL: must be a postgresql:// connection URL');
+    expect(message).toContain('BUSINESS_TIMEZONE');
+  });
+
+  it('ignores the variables only the API reads', () => {
+    expect(
+      loadSeedConfig({
+        DATABASE_URL,
+        JWT_SECRET: 'short',
+        CORS_ORIGINS: 'not-an-origin',
+        PORT: 'x',
+      }),
+    ).toEqual({
+      nodeEnv: 'development',
+      databaseUrl: DATABASE_URL,
+      businessTimezone: 'America/Sao_Paulo',
     });
   });
 });

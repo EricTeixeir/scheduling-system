@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { loadConfig } from '../src/config/env.js';
+import { loadSeedConfig } from '../src/config/env.js';
 import { addMinutes } from '../src/domain/time/instant.js';
 import {
   addLocalDays,
@@ -86,7 +86,7 @@ async function createDemoClients(prisma: PrismaClient): Promise<Actor[]> {
 }
 
 async function seedDemo(): Promise<void> {
-  const config = loadConfig(process.env);
+  const config = loadSeedConfig(process.env);
   const prisma = createPrismaClient(config.databaseUrl);
   try {
     const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, select: { id: true } });
