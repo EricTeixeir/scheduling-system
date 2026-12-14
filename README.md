@@ -18,6 +18,7 @@ Quando o log mostrar a caixa verde **APLICAÇÃO NO AR**, acesse **http://localh
 - Migrations e seed rodam sozinhos no serviço `migrate` (one-shot) antes de a API subir.
 - Porta ocupada? `WEB_PORT=8081 docker compose up --build`.
 - Para apagar tudo, inclusive o volume do banco: `npm run down` (`docker compose down -v`).
+- Para colocar no ar numa máquina da AWS, para demonstração: [docs/deploy-aws-ec2.md](docs/deploy-aws-ec2.md).
 
 ### Credenciais do seed
 
