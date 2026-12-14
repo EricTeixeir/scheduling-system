@@ -1,4 +1,4 @@
-import { loadConfig } from '../src/config/env.js';
+import { loadSeedConfig } from '../src/config/env.js';
 import type { PrismaClient } from '../src/infra/db/generated/client.js';
 import { createPrismaClient } from '../src/infra/db/prisma-client.js';
 import { createPasswordHasher } from '../src/modules/auth/password-hasher.js';
@@ -44,7 +44,7 @@ async function seedAccounts(prisma: PrismaClient, accounts: readonly SeedAccount
 }
 
 async function seed(): Promise<void> {
-  const config = loadConfig(process.env);
+  const config = loadSeedConfig(process.env);
   const plan = planSeedAccounts(process.env);
   const prisma = createPrismaClient(config.databaseUrl);
   try {

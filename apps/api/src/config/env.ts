@@ -129,52 +129,64 @@ const envSchema = z.object({
 
 type ParsedEnv = z.output<typeof envSchema>;
 
-const OWN_VARIABLES = new Set(Object.keys(envSchema.shape));
+const seedEnvSchema = envSchema.pick({
+  NODE_ENV: true,
+  DATABASE_URL: true,
+  BUSINESS_TIMEZONE: true,
+});
+
+export type SeedConfig = Pick<Config, 'nodeEnv' | 'databaseUrl' | 'businessTimezone'>;
 
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
-}
-
-function ownVariablesWithEmptyAsUnset(env: NodeJS.ProcessEnv): Record<string, string | undefined> {
-  return Object.fromEntries(
-    Object.entries(env)
-      .filter(([key]) => OWN_VARIABLES.has(key))
-      .map(([key, value]) => [key, value === '' ? undefined : value]),
-  );
-}
-
-function devSecretsInUse(env: ParsedEnv): string[] {
-  const offenders: string[] = [];
-  if (env.JWT_SECRET === undefined) offenders.push('JWT_SECRET (not set)');
-  else if (env.JWT_SECRET === DEV_JWT_SECRET) offenders.push('JWT_SECRET');
-  if (new URL(env.DATABASE_URL).password === DEV_DATABASE_PASSWORD) {
-    offenders.push('DATABASE_URL (password)');
-  }
-  return offenders;
 }
 
 function bulletList(lines: readonly string[]): string {
   return lines.map((line) => `  - ${line}`).join('\n');
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv): Config {
-  const result = envSchema.safeParse(ownVariablesWithEmptyAsUnset(env));
+function parseOwnVariables<Schema extends z.ZodObject>(
+  schema: Schema,
+  env: NodeJS.ProcessEnv,
+): z.output<Schema> {
+  const ownVariables = new Set(Object.keys(schema.shape));
+  const own = Object.fromEntries(
+    Object.entries(env)
+      .filter(([key]) => ownVariables.has(key))
+      .map(([key, value]) => [key, value === '' ? undefined : value]),
+  );
+  const result = schema.safeParse(own);
   if (!result.success) {
     const problems = result.error.issues.map(
       (issue) => `${issue.path.join('.')}: ${issue.message}`,
     );
     throw new ConfigError(`Invalid environment configuration:\n${bulletList(problems)}`);
   }
-  const parsed = result.data;
+  return result.data;
+}
 
-  if (parsed.NODE_ENV === 'production') {
-    const offenders = devSecretsInUse(parsed);
-    if (offenders.length > 0) {
-      throw new ConfigError(
-        `Refusing to start in production with development secrets. Set real values for:\n${bulletList(offenders)}`,
-      );
-    }
+function devDatabasePasswordInUse(databaseUrl: string): string[] {
+  return new URL(databaseUrl).password === DEV_DATABASE_PASSWORD ? ['DATABASE_URL (password)'] : [];
+}
+
+function devSecretsInUse(env: ParsedEnv): string[] {
+  const offenders: string[] = [];
+  if (env.JWT_SECRET === undefined) offenders.push('JWT_SECRET (not set)');
+  else if (env.JWT_SECRET === DEV_JWT_SECRET) offenders.push('JWT_SECRET');
+  return [...offenders, ...devDatabasePasswordInUse(env.DATABASE_URL)];
+}
+
+function refuseDevSecretsInProduction(nodeEnv: Config['nodeEnv'], offenders: readonly string[]) {
+  if (nodeEnv === 'production' && offenders.length > 0) {
+    throw new ConfigError(
+      `Refusing to start in production with development secrets. Set real values for:\n${bulletList(offenders)}`,
+    );
   }
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv): Config {
+  const parsed = parseOwnVariables(envSchema, env);
+  refuseDevSecretsInProduction(parsed.NODE_ENV, devSecretsInUse(parsed));
 
   return Object.freeze({
     nodeEnv: parsed.NODE_ENV,
@@ -194,5 +206,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     bodyLimitBytes: parsed.BODY_LIMIT_BYTES,
     rateLimitMax: parsed.RATE_LIMIT_MAX,
     rateLimitAllowlist: Object.freeze(parsed.RATE_LIMIT_ALLOWLIST),
+  });
+}
+
+export function loadSeedConfig(env: NodeJS.ProcessEnv): SeedConfig {
+  const parsed = parseOwnVariables(seedEnvSchema, env);
+  refuseDevSecretsInProduction(parsed.NODE_ENV, devDatabasePasswordInUse(parsed.DATABASE_URL));
+  return Object.freeze({
+    nodeEnv: parsed.NODE_ENV,
+    databaseUrl: parsed.DATABASE_URL,
+    businessTimezone: parsed.BUSINESS_TIMEZONE,
   });
 }
